@@ -1,0 +1,5 @@
+# Copy to `.github/CODEOWNERS` when the real team is configured.
+# Live copy (if present): `.github/CODEOWNERS`
+* @bcd-Aegora/contract-reviewers
+/contracts/ @bcd-Aegora/contract-reviewers
+/scripts/ @bcd-Aegora/contract-reviewers

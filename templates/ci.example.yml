@@ -1,0 +1,29 @@
+# TEMPLATE: reference only. Live workflow is `.github/workflows/ci.yml`.
+# Adjust Node major / scripts after package.json and Hardhat exist.
+name: contracts-ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: contracts-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint --if-present
+      - run: npx hardhat compile
+      - run: npx hardhat test
