@@ -1,5 +1,6 @@
-# TEMPLATE: reference only. Live workflow is `.github/workflows/ci.yml`.
-# Adjust Node major / scripts after package.json and Hardhat exist.
+# TEMPLATE only — do NOT copy to `.github/workflows/` until Hardhat exists.
+# Requires package.json + package-lock.json (npm cache / npm ci need the lockfile).
+# When ready: copy to `.github/workflows/ci.yml` and commit the lockfile.
 name: contracts-ci
 
 on:

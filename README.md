@@ -16,8 +16,8 @@ aegora-contracts/                 ← this repository root
 ├── scripts/                      ← deploy / export scripts
 ├── deployments/                  ← chain ID + address manifests
 ├── artifacts-export/             ← versioned ABIs for backend/frontend
-├── templates/                    ← optional CI/CODEOWNERS examples (not live)
-├── .github/                      ← live workflows and CODEOWNERS
+├── templates/                    ← CI example (not live — enable after Hardhat)
+├── .github/                      ← CODEOWNERS (no active workflow yet)
 ├── ARCHITECTURE.md
 ├── SECURITY.md
 ├── AGENTS.md
@@ -25,6 +25,8 @@ aegora-contracts/                 ← this repository root
 ```
 
 Folders such as `contracts/` may currently only contain a `.gitkeep` so Git keeps an empty directory until the first real file is added.
+
+**CI:** GitHub Actions is **disabled for now** (no `package.json` / lockfile yet). When Hardhat is set up, copy `templates/ci.example.yml` → `.github/workflows/ci.yml` and commit `package-lock.json`.
 
 ## Engineering conventions
 
