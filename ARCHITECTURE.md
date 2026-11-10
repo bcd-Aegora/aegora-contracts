@@ -2,13 +2,14 @@
 
 ## V1
 
-### PolicyRegistry
-Anchors policy hash/version references and revocation/activation evidence.
+Aligned with `aegora-docs` ADR-0010 and `architecture/NAMING.md`.
 
-### ProviderRegistry
-Stores compact provider identity/verification references required for verification, not the whole provider profile.
+### AegoraRegistry
+Anchors agent/provider/policy references, active status, and hard-limit commitments. Compact receipt/evidence hashes may also be recorded here or via PaymentManager events.
 
-### ReceiptRegistry
-Anchors receipt/evidence hashes and settlement references.
+### AegoraPaymentManager
+Records bound payment authorizations and prevents replay. Settlement is performed only through a controlled signer after authorization matches amount, recipient, asset, network, policy/approval references, and expiry.
+
+A policy hash alone does not enforce spending. See ADR-0010.
 
 Blockchain is used where tamper resistance/shared verification adds value. PostgreSQL remains the operational store.

@@ -2,16 +2,18 @@
 
 Solidity contracts, Hardhat tests, deployment scripts, ABI exports and deployment manifests.
 
-**System PRD/ADRs:** https://github.com/bcd-Aegora/aegora-docs
+**System PRD/ADRs:** https://github.com/bcd-Aegora/aegora-docs  
+**Naming:** https://github.com/bcd-Aegora/aegora-docs/blob/main/architecture/NAMING.md  
+**Enforcement model:** ADR-0010 (controlled signer gated by `AegoraPaymentManager`)
 
 ## Layout
 
 ```text
 aegora-contracts/                 ← this repository root
 ├── contracts/                    ← Solidity sources (*.sol)
-│   ├── PolicyRegistry.sol
-│   ├── ProviderRegistry.sol
-│   └── ReceiptRegistry.sol
+│   ├── AegoraRegistry.sol
+│   ├── AegoraPaymentManager.sol
+│   └── test/MockERC20.sol        ← local/testnet payment asset (when added)
 ├── test/                         ← Hardhat tests
 ├── scripts/                      ← deploy / export scripts
 ├── deployments/                  ← chain ID + address manifests
@@ -32,8 +34,8 @@ Folders such as `contracts/` may currently only contain a `.gitkeep` so Git keep
 
 - Assignment baseline: deploy and demonstrate Solidity on a **local Hardhat node**, with frontend/backend integration.
 - Optional public demo: testnet; never substitute the testnet for assessed local-node requirements.
-- Keep contracts small and security-reviewable: policy commitment, provider registry, receipt anchors; add a payment guard only where the genuine signer/payment architecture requires enforcement.
+- V1 public surface is **`AegoraRegistry` + `AegoraPaymentManager`**. Do not introduce `PolicyRegistry` / `ProviderRegistry` / `ReceiptRegistry` as separate top-level contracts.
 - Solidity value/authorization changes require negative tests, access control tests and explicit trust-boundary review.
-- On-chain policy hashes are not sufficient to enforce off-chain wallet budgets.
+- On-chain policy hashes are not sufficient to enforce spending; settlement must pass `AegoraPaymentManager` authorization (ADR-0010).
 - Export versioned ABIs and deployment manifests with chain ID/address. Avoid copy-pasting ABI JSON into frontend/backend manually.
-- Keep contract scope evidence-focused. No sensitive payloads, PII, or raw prompts on-chain.
+- Keep sensitive payloads, PII, and raw prompts off-chain.
