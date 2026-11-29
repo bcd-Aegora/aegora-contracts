@@ -2,8 +2,44 @@
   "chainId": 31337,
   "deployer": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
   "contracts": {
-    "AegoraRegistry": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
-    "AegoraPaymentManager": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512"
+    "AegoraRegistry": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
+    "AegoraPaymentManager": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
+    "MockERC20": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+    "AegoraSpendVault": "0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9"
   },
-  "deployedAt": "2026-11-12T04:35:47.438Z"
+  "deployedAt": "2026-11-27T12:25:56.271Z",
+  "schemaVersion": 1,
+  "networkName": "localhost",
+  "settlementAsset": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+  "deploymentBlocks": {
+    "AegoraRegistry": 2,
+    "AegoraPaymentManager": 3,
+    "MockERC20": 1,
+    "AegoraSpendVault": 4
+  },
+  "deploymentTransactions": {
+    "AegoraRegistry": "0x8abd6ddf6805023e4740b1692754fec0592ea303408be777b3c49c99e5bf1f84",
+    "AegoraPaymentManager": "0xaffbb0f17261c2bfae46eed9f4aa4f5da0a535d3ec6265792abbe4a7f4983d99",
+    "MockERC20": "0x07ddee8da64d53774c3ef7fd6c0849810021aa2b40de586cb3d5f6d100d92902",
+    "AegoraSpendVault": "0xf75eb7425943e227ae97086b907848f0789dd13b141c2d2a421a912caf3d5d7e"
+  },
+  "roles": {
+    "AegoraRegistry": {
+      "DEFAULT_ADMIN_ROLE": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+      "REGISTRAR_ROLE": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      "PAUSER_ROLE": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65"
+    },
+    "AegoraPaymentManager": {
+      "DEFAULT_ADMIN_ROLE": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+      "AUTHORIZER_ROLE": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      "SETTLER_ROLE": "0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9",
+      "PAUSER_ROLE": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65"
+    },
+    "AegoraSpendVault": {
+      "DEFAULT_ADMIN_ROLE": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+      "EXECUTOR_ROLE": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      "FUND_MANAGER_ROLE": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+      "PAUSER_ROLE": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65"
+    }
+  }
 }

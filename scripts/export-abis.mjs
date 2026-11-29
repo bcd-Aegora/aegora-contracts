@@ -1,7 +1,12 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import path from "node:path";
 
-const names = ["AegoraRegistry", "AegoraPaymentManager", "MockERC20"];
+const names = [
+  "AegoraRegistry",
+  "AegoraPaymentManager",
+  "AegoraSpendVault",
+  "MockERC20",
+];
 const outDir = path.resolve("artifacts-export");
 mkdirSync(outDir, { recursive: true });
 
@@ -12,7 +17,9 @@ for (const name of names) {
       : path.resolve(`artifacts/contracts/${name}.sol/${name}.json`);
 
   if (!existsSync(artifactPath)) {
-    console.error(`Missing artifact for ${name} at ${artifactPath}. Run npm run compile first.`);
+    console.error(
+      `Missing artifact for ${name} at ${artifactPath}. Run npm run compile first.`,
+    );
     process.exit(1);
   }
 
@@ -28,4 +35,11 @@ for (const name of names) {
   const outPath = path.join(outDir, `${name}.json`);
   writeFileSync(outPath, `${JSON.stringify(exportBody, null, 2)}\n`);
   console.log(`Exported ${outPath}`);
+
+  const abiOutPath = path.join(outDir, `${name}.abi.json`);
+  writeFileSync(
+    abiOutPath,
+    `${JSON.stringify({ contractName: name, abi: artifact.abi }, null, 2)}\n`,
+  );
+  console.log(`Exported ${abiOutPath}`);
 }

@@ -16,3 +16,5 @@ Example (produced by `npx hardhat run scripts/deploy-local.mjs`):
 ```
 
 Do not commit private keys. Backend env vars: `AEGORA_REGISTRY_ADDRESS`, `AEGORA_PAYMENT_MANAGER_ADDRESS`.
+
+The local manifest is deployment metadata, not an ABI. ABI files live in `artifacts-export/`; ABI-only files are named `*.abi.json`, while full export files remain `*.json`.
