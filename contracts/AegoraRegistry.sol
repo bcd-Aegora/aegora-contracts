@@ -37,12 +37,21 @@ contract AegoraRegistry is AccessControl, Pausable {
         bytes32 policyHash;
         uint64 version;
         bool exists;
+        uint64 expiresAt;
+        bool revoked;
+    }
+
+    struct Receipt {
+        bytes32 receiptHash;
+        uint64 anchoredAt;
+        address anchoredBy;
     }
 
     mapping(bytes32 agentId => AgentRecord) private _agents;
     mapping(bytes32 providerId => ProviderRecord) private _providers;
     mapping(bytes32 agentId => PolicyAnchor) private _policies;
     mapping(bytes32 evidenceHash => bool) private _evidence;
+    mapping(bytes32 receiptKey => Receipt) private _receipts;
 
     event AgentRegistered(bytes32 indexed agentId, uint256 hardLimitBaseUnits, bytes32 metadataHash);
     event AgentStatusUpdated(bytes32 indexed agentId, EntityStatus status);
@@ -51,7 +60,15 @@ contract AegoraRegistry is AccessControl, Pausable {
     event ProviderStatusUpdated(bytes32 indexed providerId, EntityStatus status);
     event ProviderPayToUpdated(bytes32 indexed providerId, address payTo);
     event PolicyAnchored(bytes32 indexed agentId, bytes32 policyHash, uint64 version);
+    event PolicyRevoked(bytes32 indexed agentId, bytes32 policyHash, uint64 version);
+    event PolicyExpirySet(bytes32 indexed agentId, uint64 version, uint64 expiresAt);
     event EvidenceAnchored(bytes32 indexed evidenceHash);
+    event ReceiptAnchored(
+        bytes32 indexed receiptKey,
+        bytes32 indexed receiptHash,
+        uint64 anchoredAt,
+        address indexed anchoredBy
+    );
 
     constructor(address admin) {
         require(admin != address(0), "Registry: zero admin");
@@ -162,10 +179,41 @@ contract AegoraRegistry is AccessControl, Pausable {
         uint64 version
     ) external onlyRole(REGISTRAR_ROLE) whenNotPaused {
         require(_agents[agentId].status != EntityStatus.None, "Registry: unknown agent");
+        require(_agents[agentId].status != EntityStatus.Revoked, "Registry: revoked");
         require(policyHash != bytes32(0), "Registry: zero policy hash");
         require(version > 0, "Registry: bad version");
-        _policies[agentId] = PolicyAnchor({policyHash: policyHash, version: version, exists: true});
+        PolicyAnchor storage current = _policies[agentId];
+        if (current.exists) {
+            require(version > current.version, "Registry: version not increasing");
+        }
+        _policies[agentId] = PolicyAnchor({
+            policyHash: policyHash,
+            version: version,
+            exists: true,
+            expiresAt: 0,
+            revoked: false
+        });
         emit PolicyAnchored(agentId, policyHash, version);
+    }
+
+    function revokePolicy(bytes32 agentId) external onlyRole(REGISTRAR_ROLE) whenNotPaused {
+        PolicyAnchor storage policy = _policies[agentId];
+        require(policy.exists, "Registry: policy not found");
+        require(!policy.revoked, "Registry: policy revoked");
+        policy.revoked = true;
+        emit PolicyRevoked(agentId, policy.policyHash, policy.version);
+    }
+
+    function setPolicyExpiry(
+        bytes32 agentId,
+        uint64 expiresAt
+    ) external onlyRole(REGISTRAR_ROLE) whenNotPaused {
+        PolicyAnchor storage policy = _policies[agentId];
+        require(policy.exists, "Registry: policy not found");
+        require(!policy.revoked, "Registry: policy revoked");
+        require(expiresAt == 0 || expiresAt > block.timestamp, "Registry: policy expiry in past");
+        policy.expiresAt = expiresAt;
+        emit PolicyExpirySet(agentId, policy.version, expiresAt);
     }
 
     function anchorEvidence(bytes32 evidenceHash) external onlyRole(REGISTRAR_ROLE) whenNotPaused {
@@ -173,6 +221,40 @@ contract AegoraRegistry is AccessControl, Pausable {
         require(!_evidence[evidenceHash], "Registry: evidence exists");
         _evidence[evidenceHash] = true;
         emit EvidenceAnchored(evidenceHash);
+    }
+
+    /**
+     * @notice Anchors receipt evidence under its payment identifier.
+     * @dev By convention, receiptKey is the bytes32 paymentId used by
+     *      AegoraPaymentManager and AegoraSpendVault. This is not enforced because
+     *      the Registry does not know the PaymentManager, which would create a
+     *      circular dependency.
+     */
+    function anchorReceipt(
+        bytes32 receiptKey,
+        bytes32 receiptHash
+    ) external onlyRole(REGISTRAR_ROLE) whenNotPaused {
+        require(receiptKey != bytes32(0), "Registry: zero receipt key");
+        require(receiptHash != bytes32(0), "Registry: zero evidence");
+        require(_receipts[receiptKey].receiptHash == bytes32(0), "Registry: receipt key exists");
+        require(!_evidence[receiptHash], "Registry: evidence exists");
+
+        uint64 anchoredAt = uint64(block.timestamp);
+        _receipts[receiptKey] = Receipt({
+            receiptHash: receiptHash,
+            anchoredAt: anchoredAt,
+            anchoredBy: msg.sender
+        });
+        _evidence[receiptHash] = true;
+        emit ReceiptAnchored(receiptKey, receiptHash, anchoredAt, msg.sender);
+    }
+
+    function receiptExists(bytes32 receiptKey) external view returns (bool) {
+        return _receipts[receiptKey].receiptHash != bytes32(0);
+    }
+
+    function getReceipt(bytes32 receiptKey) external view returns (Receipt memory) {
+        return _receipts[receiptKey];
     }
 
     function getAgent(bytes32 agentId) external view returns (AgentRecord memory) {
@@ -187,10 +269,30 @@ contract AegoraRegistry is AccessControl, Pausable {
         return _policies[agentId];
     }
 
+    function isPolicyActive(bytes32 agentId) external view returns (bool) {
+        PolicyAnchor storage policy = _policies[agentId];
+        return
+            policy.exists &&
+            !policy.revoked &&
+            (policy.expiresAt == 0 || block.timestamp <= policy.expiresAt);
+    }
+
+    function getActivePolicy(bytes32 agentId) external view returns (PolicyAnchor memory) {
+        PolicyAnchor storage policy = _policies[agentId];
+        require(
+            policy.exists &&
+                !policy.revoked &&
+                (policy.expiresAt == 0 || block.timestamp <= policy.expiresAt),
+            "Registry: no active policy"
+        );
+        return policy;
+    }
+
     function hasEvidence(bytes32 evidenceHash) external view returns (bool) {
         return _evidence[evidenceHash];
     }
 
+    /// @dev Convenience view; no contract in this system uses it.
     function isAgentSpendable(bytes32 agentId) external view returns (bool) {
         return _agents[agentId].status == EntityStatus.Active;
     }

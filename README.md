@@ -8,11 +8,12 @@ Solidity contracts, Hardhat tests, deployment scripts, ABI exports and deploymen
 
 ## V1 surface
 
-| Contract | Role |
-|---|---|
-| `AegoraRegistry` | Agent/provider/policy anchors, status, hard limits, evidence hashes |
-| `AegoraPaymentManager` | Bound payment authorizations, exact-field `consume`, replay lock |
-| `MockERC20` | Local/test asset only |
+| Contract               | Role                                                                |
+| ---------------------- | ------------------------------------------------------------------- |
+| `AegoraRegistry`       | Agent/provider/policy anchors, status, hard limits, evidence hashes |
+| `AegoraPaymentManager` | Bound payment authorizations, exact-field `consume`, replay lock    |
+| `AegoraSpendVault`     | Per-agent balances, daily limits, pays only after `consume` succeeds |
+| `MockERC20`            | Local/test asset only                                               |
 
 A policy hash alone does **not** enforce spending. The controlled signer must call `consume` only after `isReadyForSettlement` matches amount, `payTo`, asset, and agent.
 
@@ -27,22 +28,43 @@ npm test
 npm run export:abis
 ```
 
-Ephemeral in-process deploy (writes `deployments/hardhat-<chainId>.json`, chain exits with the process):
-
-```bash
-npm run deploy:local
-```
-
 Persistent local chain (for backend `EVIDENCE_ANCHOR_MODE=rpc`):
 
 ```bash
-npm run node                 # terminal A — leave running on :8545
-npm run deploy:localhost     # terminal B — redeploy after every node restart
+npm run node:local           # terminal A — leave running on :8545
+npm run deploy:local         # terminal B — redeploy after every node restart
+npm run seed:local
+npm run verify:local
 ```
 
 Then in `aegora-backend`: `npm run demo:env:hardhat` and `npm run demo:smoke:chain` (see backend `docs/HARDHAT_EVIDENCE.md`).
 
-Exported ABIs live in `artifacts-export/` for backend/frontend integration (`AEGORA_REGISTRY_ADDRESS`, `AEGORA_PAYMENT_MANAGER_ADDRESS`).
+Exported ABIs live in `artifacts-export/` for backend/frontend integration (`AEGORA_REGISTRY_ADDRESS`, `AEGORA_PAYMENT_MANAGER_ADDRESS`, `AEGORA_SPEND_VAULT_ADDRESS`).
+
+## Run locally
+
+On a public network, never deploy `MockERC20`; it has unrestricted minting and is test-only.
+
+```bash
+npm ci
+npm run compile
+npm test
+npm run node:local
+npm run deploy:local
+npm run seed:local
+npm run verify:local
+npm run export:abis
+```
+
+| Role                 | Local account                                  | Allowed actions                                      |
+| -------------------- | ---------------------------------------------- | ---------------------------------------------------- |
+| `DEFAULT_ADMIN_ROLE` | Hardhat signer 0 (deployer)                    | Grant/revoke roles; no operational role after deploy |
+| `REGISTRAR_ROLE`     | Hardhat signer 1 / `OPERATOR_ADDRESS`          | Registry registration and policy/evidence anchoring  |
+| `AUTHORIZER_ROLE`    | Hardhat signer 1 / `OPERATOR_ADDRESS`          | Create/revoke PaymentManager authorizations          |
+| `SETTLER_ROLE`       | AegoraSpendVault only                          | Consume bound PaymentManager authorizations          |
+| `EXECUTOR_ROLE`      | Hardhat signer 2 / `SETTLEMENT_SIGNER_ADDRESS` | Execute Vault payments                               |
+| `FUND_MANAGER_ROLE`  | Hardhat signer 3 / `FUND_MANAGER_ADDRESS`      | Set daily limits and withdraw vault funds            |
+| `PAUSER_ROLE`        | Hardhat signer 4 / `PAUSER_ADDRESS`            | Pause/unpause Registry, PaymentManager and Vault; permanently revoke an agent in the Vault with `revokeAgent` |
 
 ## Layout
 
