@@ -138,6 +138,17 @@ async function main() {
   writeFileSync(outPath, `${JSON.stringify(manifest, null, 2)}\n`);
   console.log(JSON.stringify(manifest, null, 2));
   console.log(`Wrote ${outPath}`);
+  console.log(`
+Backend local evidence (.env) — or run: npm run demo:env:hardhat in aegora-backend
+  BLOCKCHAIN_RPC_URL=http://127.0.0.1:8545
+  CHAIN_ID=${manifest.chainId}
+  AEGORA_REGISTRY_ADDRESS=${manifest.contracts.AegoraRegistry}
+  AEGORA_PAYMENT_MANAGER_ADDRESS=${manifest.contracts.AegoraPaymentManager}
+  AEGORA_SPEND_VAULT_ADDRESS=${manifest.contracts.AegoraSpendVault}
+  SETTLEMENT_ASSET_ADDRESS=${manifest.contracts.MockERC20}
+  EVIDENCE_ANCHOR_MODE=rpc
+  EVIDENCE_REGISTRAR_PRIVATE_KEY=<Hardhat account #0 private key>
+`);
 }
 
 main().catch((err) => {

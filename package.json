@@ -7,8 +7,10 @@
     "compile": "hardhat compile",
     "test": "hardhat test",
     "node:local": "hardhat node",
+    "node": "hardhat node",
     "export:abis": "node scripts/export-abis.mjs",
     "deploy:local": "hardhat run scripts/deploy-local.mjs --network localhost",
+    "deploy:localhost": "hardhat run scripts/deploy-local.mjs --network localhost",
     "seed:local": "hardhat run scripts/seed-local.mjs --network localhost",
     "verify:local": "hardhat run scripts/verify-deployment.mjs --network localhost",
     "clean": "hardhat clean"
