@@ -8,6 +8,8 @@
     "test": "hardhat test",
     "export:abis": "node scripts/export-abis.mjs",
     "deploy:local": "hardhat run scripts/deploy-local.mjs",
+    "node": "hardhat node",
+    "deploy:localhost": "hardhat run scripts/deploy-local.mjs --network localhost",
     "clean": "hardhat clean"
   },
 

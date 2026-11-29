@@ -27,11 +27,20 @@ npm test
 npm run export:abis
 ```
 
-Local deploy (writes `deployments/hardhat-<chainId>.json`):
+Ephemeral in-process deploy (writes `deployments/hardhat-<chainId>.json`, chain exits with the process):
 
 ```bash
-npx hardhat run scripts/deploy-local.mjs
+npm run deploy:local
 ```
+
+Persistent local chain (for backend `EVIDENCE_ANCHOR_MODE=rpc`):
+
+```bash
+npm run node                 # terminal A — leave running on :8545
+npm run deploy:localhost     # terminal B — redeploy after every node restart
+```
+
+Then in `aegora-backend`: `npm run demo:env:hardhat` and `npm run demo:smoke:chain` (see backend `docs/HARDHAT_EVIDENCE.md`).
 
 Exported ABIs live in `artifacts-export/` for backend/frontend integration (`AEGORA_REGISTRY_ADDRESS`, `AEGORA_PAYMENT_MANAGER_ADDRESS`).
 
