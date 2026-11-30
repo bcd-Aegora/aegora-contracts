@@ -7,7 +7,7 @@
     "MockERC20": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
     "AegoraSpendVault": "0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9"
   },
-  "deployedAt": "2026-11-27T12:25:56.271Z",
+  "deployedAt": "2026-11-30T03:50:00.050Z",
   "schemaVersion": 1,
   "networkName": "localhost",
   "settlementAsset": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
@@ -18,10 +18,10 @@
     "AegoraSpendVault": 4
   },
   "deploymentTransactions": {
-    "AegoraRegistry": "0x8abd6ddf6805023e4740b1692754fec0592ea303408be777b3c49c99e5bf1f84",
-    "AegoraPaymentManager": "0xaffbb0f17261c2bfae46eed9f4aa4f5da0a535d3ec6265792abbe4a7f4983d99",
-    "MockERC20": "0x07ddee8da64d53774c3ef7fd6c0849810021aa2b40de586cb3d5f6d100d92902",
-    "AegoraSpendVault": "0xf75eb7425943e227ae97086b907848f0789dd13b141c2d2a421a912caf3d5d7e"
+    "AegoraRegistry": "0xa1a8a51d9c6c3328a0c27a3479d7ed215c2d816700618f28a9a09250e1bda05f",
+    "AegoraPaymentManager": "0x732789b138c99b36d7c5fad9e2a1ca62aa6073faee958f17f87810bfdff39a51",
+    "MockERC20": "0x1b488523bd17b986b92d0b00130803c97ab145dbcec838934c91615037583fea",
+    "AegoraSpendVault": "0x1ef3cee0cb675db13ddfaa6fb0e9389be93fb708097ac53e1a9b576e4f59fd44"
   },
   "roles": {
     "AegoraRegistry": {
