@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://github.com/bcd-Aegora/aegora-frontend/raw/main/public/aeri/aegora-brand-mark.png" alt="Aegora" width="128" />
+</p>
+
 # Aegora Contracts
 
 Solidity contracts, Hardhat tests, deployment scripts, ABI exports and deployment manifests.
@@ -73,6 +77,7 @@ aegora-contracts/
 ├── contracts/
 │   ├── AegoraRegistry.sol
 │   ├── AegoraPaymentManager.sol
+│   ├── AegoraSpendVault.sol
 │   └── test/MockERC20.sol
 ├── test/
 ├── scripts/
