@@ -9,6 +9,7 @@
     "node:local": "hardhat node",
     "node": "hardhat node",
     "export:abis": "node scripts/export-abis.mjs",
+    "export:abis:v2": "node scripts/export-abis-v2.mjs",
     "deploy:local": "hardhat run scripts/deploy-local.mjs --network localhost",
     "deploy:localhost": "hardhat run scripts/deploy-local.mjs --network localhost",
     "seed:local": "hardhat run scripts/seed-local.mjs --network localhost",

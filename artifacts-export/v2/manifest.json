@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 2,
+  "solc": "0.8.28",
+  "contracts": {
+    "AegoraRegistry": {
+      "source": "src/AegoraRegistry.sol",
+      "abiSha256": "7e38382f56b3f5cd60cc06d37d37056a724900590c9233c7a6e6fe18e79ef5ba"
+    },
+    "AegoraEvidenceRegistry": {
+      "source": "src/AegoraEvidenceRegistry.sol",
+      "abiSha256": "7c5fc03e70fe7b8b590bdfe8fc255d2bcd8ddc9531349e1a1c220ec82b25be6b"
+    },
+    "AegoraPaymentManager": {
+      "source": "src/AegoraPaymentManager.sol",
+      "abiSha256": "9592a0aa66acd1a14076ab3e16b5c6899af6744e3cd0f30e165bc3b0e6f8be19"
+    },
+    "AegoraSpendVault": {
+      "source": "src/AegoraSpendVault.sol",
+      "abiSha256": "f9a757076902384bde1ccba0db9a06d43183453f11a02630121a041e5bbc5ad9"
+    },
+    "AegoraEscrowHook": {
+      "source": "src/hooks/AegoraEscrowHook.sol",
+      "abiSha256": "694a720c9e64a82c2d06bec7634163516737ce91fdb3433d4246beea069c69a6"
+    },
+    "Aegora7702Executor": {
+      "source": "src/accounts/Aegora7702Executor.sol",
+      "abiSha256": "4a78a6f1edc3a02f31f0eaa5e367da41bb1fae8e2cb1380e668df9c5e21a3ac6"
+    },
+    "AegoraPolicyModule": {
+      "source": "src/modules/AegoraPolicyModule.sol",
+      "abiSha256": "1f5515c27ee7eee9d385bc2dc0944412031b3c40b3dce96f0d523c6af2616610"
+    }
+  }
+}
