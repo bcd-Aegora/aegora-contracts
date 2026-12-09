@@ -34,7 +34,7 @@ jobs:
       - name: Gas snapshot
         run: forge snapshot --check
       - name: Export ABIs
-        run: node scripts/export-abis-v2.mjs
+        run: node scripts/export-abis.mjs
       - name: Artifact freshness
         run: git diff --exit-code artifacts-export/v2
 

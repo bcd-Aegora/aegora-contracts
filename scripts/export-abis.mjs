@@ -1,45 +1,69 @@
+#!/usr/bin/env node
+// Exports Protocol V2 ABIs from Foundry artifacts. Deterministic: no timestamps, stable key order.
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
-import path from "node:path";
+import { createHash } from "node:crypto";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const names = [
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const outDir = join(root, "out");
+const exportDir = join(root, "artifacts-export", "v2");
+
+const CONTRACTS = [
   "AegoraRegistry",
+  "AegoraEvidenceRegistry",
   "AegoraPaymentManager",
   "AegoraSpendVault",
-  "MockERC20",
+  "AegoraEscrowHook",
+  "Aegora7702Executor",
+  "AegoraPolicyModule",
 ];
-const outDir = path.resolve("artifacts-export");
-mkdirSync(outDir, { recursive: true });
 
-for (const name of names) {
-  const artifactPath =
-    name === "MockERC20"
-      ? path.resolve("artifacts/contracts/test/MockERC20.sol/MockERC20.json")
-      : path.resolve(`artifacts/contracts/${name}.sol/${name}.json`);
+const SOURCE_PATH = {
+  AegoraRegistry: "src/AegoraRegistry.sol",
+  AegoraEvidenceRegistry: "src/AegoraEvidenceRegistry.sol",
+  AegoraPaymentManager: "src/AegoraPaymentManager.sol",
+  AegoraSpendVault: "src/AegoraSpendVault.sol",
+  AegoraEscrowHook: "src/hooks/AegoraEscrowHook.sol",
+  Aegora7702Executor: "src/accounts/Aegora7702Executor.sol",
+  AegoraPolicyModule: "src/modules/AegoraPolicyModule.sol",
+};
 
-  if (!existsSync(artifactPath)) {
-    console.error(
-      `Missing artifact for ${name} at ${artifactPath}. Run npm run compile first.`,
-    );
+function stableStringify(value) {
+  return JSON.stringify(value, null, 2) + "\n";
+}
+
+function main() {
+  if (!existsSync(outDir)) {
+    console.error("out/ not found. Run `forge build` first.");
     process.exit(1);
   }
+  mkdirSync(exportDir, { recursive: true });
 
-  const artifact = JSON.parse(readFileSync(artifactPath, "utf8"));
-  const exportBody = {
-    contractName: name,
-    sourceName: artifact.sourceName,
-    abi: artifact.abi,
-    bytecode: artifact.bytecode,
-    deployedBytecode: artifact.deployedBytecode,
-    exportedAt: new Date().toISOString(),
-  };
-  const outPath = path.join(outDir, `${name}.json`);
-  writeFileSync(outPath, `${JSON.stringify(exportBody, null, 2)}\n`);
-  console.log(`Exported ${outPath}`);
+  const manifest = { schemaVersion: 2, solc: "0.8.28", contracts: {} };
 
-  const abiOutPath = path.join(outDir, `${name}.abi.json`);
-  writeFileSync(
-    abiOutPath,
-    `${JSON.stringify({ contractName: name, abi: artifact.abi }, null, 2)}\n`,
-  );
-  console.log(`Exported ${abiOutPath}`);
+  for (const name of CONTRACTS) {
+    const artifactPath = join(outDir, `${name}.sol`, `${name}.json`);
+    if (!existsSync(artifactPath)) {
+      console.error(`missing artifact: ${artifactPath}`);
+      process.exit(1);
+    }
+    const artifact = JSON.parse(readFileSync(artifactPath, "utf8"));
+    const abi = artifact.abi;
+    if (!Array.isArray(abi)) {
+      console.error(`artifact ${name} has no abi array`);
+      process.exit(1);
+    }
+    const text = stableStringify(abi);
+    writeFileSync(join(exportDir, `${name}.abi.json`), text);
+    manifest.contracts[name] = {
+      source: SOURCE_PATH[name],
+      abiSha256: createHash("sha256").update(text).digest("hex"),
+    };
+  }
+
+  writeFileSync(join(exportDir, "manifest.json"), stableStringify(manifest));
+  console.log(`exported ${CONTRACTS.length} ABIs to artifacts-export/v2/`);
 }
+
+main();

@@ -2,34 +2,10 @@
   "name": "aegora-contracts",
   "version": "0.1.0",
   "private": true,
-  "description": "Aegora Solidity contracts (AegoraRegistry + AegoraPaymentManager)",
+  "type": "module",
+  "description": "Aegora Protocol V2 Solidity contracts (Foundry)",
   "scripts": {
-    "compile": "hardhat compile",
-    "test": "hardhat test",
-    "node:local": "hardhat node",
-    "node": "hardhat node",
-    "export:abis": "node scripts/export-abis.mjs",
-    "export:abis:v2": "node scripts/export-abis-v2.mjs",
-    "deploy:local": "hardhat run scripts/deploy-local.mjs --network localhost",
-    "deploy:localhost": "hardhat run scripts/deploy-local.mjs --network localhost",
-    "seed:local": "hardhat run scripts/seed-local.mjs --network localhost",
-    "verify:local": "hardhat run scripts/verify-deployment.mjs --network localhost",
-    "clean": "hardhat clean"
-  },
-  "devDependencies": {
-    "@nomicfoundation/hardhat-chai-matchers": "^2.1.0",
-    "@nomicfoundation/hardhat-ethers": "^3.1.0",
-    "@nomicfoundation/hardhat-network-helpers": "^1.1.0",
-    "@nomicfoundation/hardhat-toolbox": "^6.1.0",
-    "@openzeppelin/contracts": "^5.4.0",
-    "@types/chai": "^4.3.20",
-    "@types/mocha": "^10.0.10",
-    "@types/node": "^22.18.0",
-    "chai": "^4.5.0",
-    "ethers": "^6.15.0",
-    "hardhat": "^2.26.0",
-    "ts-node": "^10.9.2",
-    "typescript": "^5.9.2"
+    "export:abis": "node scripts/export-abis.mjs"
   },
   "engines": {
     "node": ">=20"
