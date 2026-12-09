@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.28;
+
+import {AegoraTestBase} from "../helpers/AegoraTestBase.sol";
+import {AegoraRegistry} from "../../src/AegoraRegistry.sol";
+import {IAegoraRegistry} from "../../src/interfaces/IAegoraRegistry.sol";
+import {Aegora7702Executor} from "../../src/accounts/Aegora7702Executor.sol";
+import {MockERC20} from "../mocks/MockERC20.sol";
+import {MockTarget} from "../mocks/MockTarget.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+
+contract Aegora7702ExecutorTest is AegoraTestBase {
+    Aegora7702Executor internal impl;
+    Aegora7702Executor internal account; // the EOA with the executor code installed
+    AegoraRegistry internal registry;
+    MockERC20 internal usdc;
+    MockTarget internal target;
+
+    address internal owner;
+    uint256 internal ownerKey = 0x0A11CE;
+    address internal sessionKey = makeAddr("sessionKey");
+
+    function setUp() public {
+        owner = vm.addr(ownerKey);
+        impl = new Aegora7702Executor();
+        vm.etch(owner, address(impl).code);
+        account = Aegora7702Executor(payable(owner));
+
+        registry = new AegoraRegistry(admin);
+        usdc = new MockERC20("Mock USDC", "mUSDC", 6);
+        target = new MockTarget();
+        vm.startPrank(admin);
+        registry.grantRole(registry.REGISTRAR_ROLE(), registrar);
+        registry.setAssetAllowed(address(usdc), true);
+        vm.stopPrank();
+        vm.prank(registrar);
+        registry.registerAgent(WORKSPACE, AGENT, keccak256("meta"));
+        vm.prank(registrar);
+        registry.anchorPolicy(AGENT, POLICY_HASH, 1, 0);
+
+        usdc.mint(owner, 1_000e6);
+    }
+
+    function _config(address t, bytes4 sel) internal view returns (Aegora7702Executor.SessionKeyConfig memory c) {
+        c = Aegora7702Executor.SessionKeyConfig({
+            agentId: AGENT,
+            registry: address(registry),
+            target: t,
+            selector: sel,
+            allowedRecipient: payTo,
+            maxNativeValuePerCall: 1 ether,
+            maxTokenAmountPerCall: 100e6,
+            maxCumulativeTokenAmount: 250e6,
+            validAfter: uint64(block.timestamp),
+            validUntil: uint64(block.timestamp + 1 days)
+        });
+    }
+
+    function _installSessionKey(address t, bytes4 sel) internal {
+        vm.prank(owner);
+        account.setSessionKey(sessionKey, _config(t, sel));
+    }
+
+    function test_storageSlotMatchesErc7201Formula() public {
+        bytes32 expected =
+            keccak256(abi.encode(uint256(keccak256("aegora.storage.7702Executor.v1")) - 1)) & ~bytes32(uint256(0xff));
+        vm.prank(owner);
+        account.incrementSessionEpoch();
+        vm.prank(owner);
+        account.incrementSessionEpoch();
+        assertEq(uint256(vm.load(owner, expected)), 2);
+    }
+
+    function test_sessionKeyCanCallAllowedTarget() public {
+        _installSessionKey(address(target), MockTarget.bump.selector);
+        vm.prank(sessionKey);
+        account.execute(address(target), 0, abi.encodeWithSelector(MockTarget.bump.selector, 5));
+        assertEq(target.counter(), 5); // the call targets `target`, so target's own storage is bumped
+    }
+
+    function test_onlySelfCanSetSessionKey() public {
+        vm.prank(stranger);
+        vm.expectRevert(Aegora7702Executor.NotSelf.selector);
+        account.setSessionKey(sessionKey, _config(address(target), MockTarget.bump.selector));
+    }
+
+    function test_wrongTargetReverts() public {
+        _installSessionKey(address(target), MockTarget.bump.selector);
+        vm.prank(sessionKey);
+        vm.expectRevert(abi.encodeWithSelector(Aegora7702Executor.TargetNotAllowed.selector, stranger));
+        account.execute(stranger, 0, abi.encodeWithSelector(MockTarget.bump.selector, 1));
+    }
+
+    function test_wrongSelectorReverts() public {
+        _installSessionKey(address(target), MockTarget.bump.selector);
+        vm.prank(sessionKey);
+        vm.expectRevert(
+            abi.encodeWithSelector(Aegora7702Executor.SelectorNotAllowed.selector, MockTarget.fail.selector)
+        );
+        account.execute(address(target), 0, abi.encodeWithSelector(MockTarget.fail.selector));
+    }
+
+    function test_erc20TransferRecipientAndCapsEnforced() public {
+        _installSessionKey(address(usdc), IERC20.transfer.selector);
+        vm.prank(sessionKey);
+        vm.expectRevert(abi.encodeWithSelector(Aegora7702Executor.RecipientNotAllowed.selector, stranger));
+        account.execute(address(usdc), 0, abi.encodeCall(IERC20.transfer, (stranger, 1e6)));
+
+        vm.prank(sessionKey);
+        vm.expectRevert(abi.encodeWithSelector(Aegora7702Executor.TokenAmountExceeded.selector, 101e6));
+        account.execute(address(usdc), 0, abi.encodeCall(IERC20.transfer, (payTo, 101e6)));
+
+        vm.startPrank(sessionKey);
+        account.execute(address(usdc), 0, abi.encodeCall(IERC20.transfer, (payTo, 100e6)));
+        account.execute(address(usdc), 0, abi.encodeCall(IERC20.transfer, (payTo, 100e6)));
+        vm.expectRevert(abi.encodeWithSelector(Aegora7702Executor.CumulativeCapExceeded.selector, 300e6));
+        account.execute(address(usdc), 0, abi.encodeCall(IERC20.transfer, (payTo, 100e6)));
+        vm.stopPrank();
+    }
+
+    function test_registryPauseKillSwitchStopsSessionKey() public {
+        _installSessionKey(address(target), MockTarget.bump.selector);
+        vm.prank(registrar);
+        registry.setAgentStatus(AGENT, IAegoraRegistry.EntityStatus.Paused);
+        vm.prank(sessionKey);
+        vm.expectRevert(abi.encodeWithSelector(Aegora7702Executor.AgentNotActive.selector, AGENT));
+        account.execute(address(target), 0, abi.encodeWithSelector(MockTarget.bump.selector, 1));
+    }
+
+    function test_epochWipeRevokesEverySessionKey() public {
+        _installSessionKey(address(target), MockTarget.bump.selector);
+        vm.prank(owner);
+        account.incrementSessionEpoch();
+        vm.prank(sessionKey);
+        vm.expectRevert(abi.encodeWithSelector(Aegora7702Executor.SessionInactive.selector, sessionKey));
+        account.execute(address(target), 0, abi.encodeWithSelector(MockTarget.bump.selector, 1));
+    }
+
+    function test_sessionOutsideWindowReverts() public {
+        _installSessionKey(address(target), MockTarget.bump.selector);
+        vm.warp(block.timestamp + 2 days);
+        vm.prank(sessionKey);
+        vm.expectRevert(abi.encodeWithSelector(Aegora7702Executor.SessionOutsideWindow.selector, sessionKey));
+        account.execute(address(target), 0, abi.encodeWithSelector(MockTarget.bump.selector, 1));
+    }
+
+    function test_sessionKeyCannotBatch() public {
+        // executeBatch is owner-only (gap 2). A session key calling it hits the self check.
+        Aegora7702Executor.Call[] memory calls = new Aegora7702Executor.Call[](0);
+        vm.prank(sessionKey);
+        vm.expectRevert(Aegora7702Executor.NotSelf.selector);
+        account.executeBatch(calls);
+    }
+
+    function test_ownerSelfCallExecutes() public {
+        vm.prank(owner);
+        account.execute(address(target), 0, abi.encodeWithSelector(MockTarget.bump.selector, 3));
+        assertEq(target.counter(), 3);
+    }
+
+    function test_sessionKeyRequiresRegistry() public {
+        Aegora7702Executor.SessionKeyConfig memory c = _config(address(target), MockTarget.bump.selector);
+        c.registry = address(0);
+        vm.prank(owner);
+        vm.expectRevert(Aegora7702Executor.ZeroAddress.selector);
+        account.setSessionKey(sessionKey, c);
+    }
+
+    function test_sessionKeyCannotTargetItself() public {
+        vm.prank(owner);
+        vm.expectRevert(Aegora7702Executor.InvalidKey.selector);
+        account.setSessionKey(sessionKey, _config(address(account), MockTarget.bump.selector));
+    }
+}
