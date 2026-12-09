@@ -4,12 +4,15 @@ pragma solidity ^0.8.28;
 import {Test} from "forge-std/Test.sol";
 import {ProtocolFixture} from "../../helpers/ProtocolFixture.sol";
 import {IAegoraPaymentManager} from "../../../src/interfaces/IAegoraPaymentManager.sol";
+import {AegoraSpendVault} from "../../../src/AegoraSpendVault.sol";
 
 /// @dev Bounded random actions. Ghost variables record what actually happened so invariants can assert on it.
 contract AegoraHandler is Test {
     ProtocolFixture internal f;
 
     uint256 public ghost_settledCount;
+    uint256 public ghost_capHits;
+    mapping(uint256 day => uint256) public ghost_settledOnDay;
     uint256 public ghost_unapprovedAboveAutonomousSettled;
     uint256 public ghost_settledWhileRevoked;
     uint256 public ghost_maxSettledAmount;
@@ -28,7 +31,7 @@ contract AegoraHandler is Test {
         uint256 amount = bound(uint256(rawAmount), 1, 1_000e6);
         f.usdc().mint(address(this), amount);
         f.usdc().approve(address(f.vault()), amount);
-        f.vault().deposit(f.AGENT(), address(f.usdc()), amount);
+        try f.vault().deposit(f.AGENT(), address(f.usdc()), amount) {} catch {}
     }
 
     function authorizeAutonomous(uint64 rawAmount) external {
@@ -54,9 +57,14 @@ contract AegoraHandler is Test {
         try f.executePaymentPublic(id, a.amountBaseUnits) {
             ghost_settledCount += 1;
             ghost_consumedCount[id] += 1;
+            ghost_settledOnDay[block.timestamp / 1 days] += a.amountBaseUnits;
             if (agentRevoked || agentPaused) ghost_settledWhileRevoked += 1;
             if (a.amountBaseUnits > ghost_maxSettledAmount) ghost_maxSettledAmount = a.amountBaseUnits;
-        } catch {}
+        } catch (bytes memory reason) {
+            if (reason.length >= 4 && bytes4(reason) == AegoraSpendVault.DailyLimitExceeded.selector) {
+                ghost_capHits += 1;
+            }
+        }
     }
 
     function replay(uint256 index) external {
@@ -66,7 +74,12 @@ contract AegoraHandler is Test {
         try f.executePaymentPublic(id, a.amountBaseUnits) {
             ghost_settledCount += 1;
             ghost_consumedCount[id] += 1;
-        } catch {}
+            ghost_settledOnDay[block.timestamp / 1 days] += a.amountBaseUnits;
+        } catch (bytes memory reason) {
+            if (reason.length >= 4 && bytes4(reason) == AegoraSpendVault.DailyLimitExceeded.selector) {
+                ghost_capHits += 1;
+            }
+        }
     }
 
     function revokeAgent() external {
