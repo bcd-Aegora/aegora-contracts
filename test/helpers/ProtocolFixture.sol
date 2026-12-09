@@ -6,6 +6,7 @@ import {AegoraRegistry} from "../../src/AegoraRegistry.sol";
 import {AegoraEvidenceRegistry} from "../../src/AegoraEvidenceRegistry.sol";
 import {AegoraPaymentManager} from "../../src/AegoraPaymentManager.sol";
 import {AegoraSpendVault} from "../../src/AegoraSpendVault.sol";
+import {AegoraEscrowHook} from "../../src/hooks/AegoraEscrowHook.sol";
 import {IAegoraRegistry} from "../../src/interfaces/IAegoraRegistry.sol";
 import {IAegoraPaymentManager} from "../../src/interfaces/IAegoraPaymentManager.sol";
 import {MockERC20} from "../mocks/MockERC20.sol";
@@ -19,6 +20,7 @@ abstract contract ProtocolFixture is AegoraTestBase {
     AegoraEvidenceRegistry internal evidence;
     AegoraPaymentManager internal pm;
     AegoraSpendVault internal vault;
+    AegoraEscrowHook internal escrow;
     MockERC20 internal usdc;
     MockERC20 internal eurc;
 
@@ -58,6 +60,13 @@ abstract contract ProtocolFixture is AegoraTestBase {
 
         vm.prank(fundManager);
         vault.setDailyLimit(AGENT, address(usdc), 500e6);
+
+        escrow = new AegoraEscrowHook(admin, address(registry), address(vault));
+        vm.startPrank(admin);
+        registry.setHookAllowed(address(escrow), true);
+        escrow.grantRole(escrow.DISPUTE_RESOLVER_ROLE(), disputeResolver);
+        escrow.grantRole(escrow.PAUSER_ROLE(), pauser);
+        vm.stopPrank();
     }
 
     function _params(bytes32 id, address asset, uint256 amount, address hook, bytes32 hookDataHash)
@@ -95,7 +104,12 @@ abstract contract ProtocolFixture is AegoraTestBase {
 
     /// @dev Authorizes a payment above the autonomous limit with two of three approver signatures.
     function _authorizeApproved(bytes32 id, address asset, uint256 amount) internal {
-        IAegoraPaymentManager.AuthorizationParams memory p = _params(id, asset, amount, address(0), bytes32(0));
+        _authorizeApprovedFull(id, amount, address(0), bytes32(0));
+    }
+
+    /// @dev Like `_authorizeApproved`, but with a hook and hook-data hash bound into the approval.
+    function _authorizeApprovedFull(bytes32 id, uint256 amount, address hook, bytes32 hookDataHash) internal {
+        IAegoraPaymentManager.AuthorizationParams memory p = _params(id, address(usdc), amount, hook, hookDataHash);
         uint256[] memory keys = new uint256[](2);
         keys[0] = APPROVER_A_KEY;
         keys[1] = APPROVER_B_KEY;
