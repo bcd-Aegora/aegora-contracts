@@ -1,22 +1,69 @@
-# Deployments
+# Deployment manifests (schema v2)
 
-Manifests record `chainId` + contract addresses after deploy.
+Manifests record deterministic contract addresses, role grants, and allowlists after a deploy. They are consumed by `script/VerifyDeployment.s.sol` and by off-chain integrators.
 
-Example (produced by `npx hardhat run scripts/deploy-local.mjs`):
+## Files
+
+| File | Origin |
+| --- | --- |
+| `anvil-31337.json` | Local Anvil (`chainId` 31337): `forge script script/DeployProtocolV2.s.sol --rpc-url local --broadcast`, or integration tests. **Generated** — do not commit unless explicitly approved. |
+| `baseSepolia-84532.json` | Base Sepolia (`chainId` 84532) only after a **human-approved** broadcast (see `docs/BASE_SEPOLIA_DEPLOY.md` when present). |
+
+Transaction hashes are **not** stored in the manifest; they live under Foundry’s `broadcast/` logs for that run (plan gap 9).
+
+## Schema v2 fields
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `schemaVersion` | `uint` | Always `2` for Protocol V2. |
+| `chainId` | `uint` | `31337` (Anvil) or `84532` (Base Sepolia). |
+| `networkName` | `string` | `anvil` or `baseSepolia`. |
+| `deployer` | `address` | Broadcast sender at deploy time. |
+| `deployedAt` | `uint` | `block.timestamp` when the manifest was written. |
+| `contracts` | `object` | Addresses: `AegoraRegistry`, `AegoraEvidenceRegistry`, `AegoraPaymentManager`, `AegoraSpendVault`, `AegoraEscrowHook`, `Aegora7702Executor`, `AegoraPolicyModule`. |
+| `roles` | `object` | Per-contract role holders (e.g. `AegoraPaymentManager.SETTLER_ROLE` must equal `AegoraSpendVault`). |
+
+Example shape (addresses illustrative):
 
 ```json
 {
+  "schemaVersion": 2,
   "chainId": 31337,
+  "networkName": "anvil",
   "deployer": "0x…",
+  "deployedAt": 1,
   "contracts": {
     "AegoraRegistry": "0x…",
+    "AegoraEvidenceRegistry": "0x…",
     "AegoraPaymentManager": "0x…",
     "AegoraSpendVault": "0x…",
-    "MockERC20": "0x…"
+    "AegoraEscrowHook": "0x…",
+    "Aegora7702Executor": "0x…",
+    "AegoraPolicyModule": "0x…"
+  },
+  "roles": {
+    "AegoraRegistry": {
+      "DEFAULT_ADMIN_ROLE": "0x…",
+      "REGISTRAR_ROLE": "0x…",
+      "PAUSER_ROLE": "0x…"
+    }
   }
 }
 ```
 
-Do not commit private keys. Backend env vars: `AEGORA_REGISTRY_ADDRESS`, `AEGORA_PAYMENT_MANAGER_ADDRESS`, `AEGORA_SPEND_VAULT_ADDRESS`.
+Local mocks (`MockERC20` mUSDC / mEURC) are deployed on Anvil by the script but are not required manifest entries; asset allowlisting is set on `AegoraRegistry` during deploy.
 
-The local manifest is deployment metadata, not an ABI. ABI files live in `artifacts-export/`; ABI-only files are named `*.abi.json`, while full export files remain `*.json`.
+## Verify
+
+```powershell
+$env:MANIFEST_PATH = 'deployments/anvil-31337.json'
+forge script script/VerifyDeployment.s.sol --rpc-url local
+```
+
+Exit code `0` means no verifier failures were reported.
+
+## Secrets
+
+Do not commit private keys, `.env`, or RPC URLs. Role addresses may appear in manifests; operational keys stay in the shell or HSM only.
+
+ABI files for integrators: `artifacts-export/v2/` (`npm run export:abis`).
