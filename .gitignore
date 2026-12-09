@@ -9,3 +9,9 @@ typechain-types/
 !.env.example
 *.log
 .DS_Store
+
+# Foundry
+out/
+cache/
+broadcast/*/31337/
+.env
