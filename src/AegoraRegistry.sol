@@ -19,6 +19,16 @@ contract AegoraRegistry is AccessControl, Pausable, IAegoraRegistry {
     error InvalidStatusTransition(EntityStatus from, EntityStatus to);
     error AssetNotAllowed(address asset);
     error AutonomousAboveHardLimit(uint256 autonomous, uint256 hard);
+    error ZeroPayTo();
+    error UnknownProvider(bytes32 providerId);
+    error ProviderAlreadyRegistered(bytes32 providerId);
+    error ProviderRevokedTerminal(bytes32 providerId);
+    error ZeroPolicyHash();
+    error PolicyVersionNotIncreasing(uint64 last, uint64 next);
+    error InvalidPolicyExpiry(uint64 expiresAt);
+    error UnknownPolicy(bytes32 agentId);
+    error PolicyIsRevoked(bytes32 agentId);
+    error InvalidThreshold();
 
     event AssetAllowlistUpdated(address indexed asset, bool allowed);
     event HookAllowlistUpdated(address indexed hook, bool allowed);
@@ -27,11 +37,31 @@ contract AegoraRegistry is AccessControl, Pausable, IAegoraRegistry {
     event AgentAssetLimitsSet(
         bytes32 indexed agentId, address indexed asset, uint256 hardLimit, uint256 autonomousLimit
     );
+    event ProviderRegistered(
+        bytes32 indexed workspaceId, bytes32 indexed providerId, address payTo, bytes32 metadataHash
+    );
+    event ProviderStatusChanged(
+        bytes32 indexed workspaceId, bytes32 indexed providerId, EntityStatus from, EntityStatus to
+    );
+    event ProviderPayToUpdated(
+        bytes32 indexed workspaceId, bytes32 indexed providerId, address oldPayTo, address newPayTo
+    );
+    event PolicyAnchored(
+        bytes32 indexed agentId, bytes32 indexed workspaceId, bytes32 policyHash, uint64 version, uint64 expiresAt
+    );
+    event PolicyExpiryChanged(bytes32 indexed agentId, uint64 expiresAt);
+    event PolicyRevoked(bytes32 indexed agentId);
+    event WorkspaceApproverSet(bytes32 indexed workspaceId, address indexed approver, bool active);
+    event WorkspaceApprovalThresholdSet(bytes32 indexed workspaceId, uint8 threshold);
 
     mapping(bytes32 agentId => AgentRecord) private _agents;
     mapping(bytes32 agentId => mapping(address asset => AgentAssetLimit)) private _limits;
     mapping(address asset => bool) private _allowedAssets;
     mapping(address hook => bool) private _allowedHooks;
+    mapping(bytes32 workspaceId => mapping(bytes32 providerId => ProviderRecord)) private _providers;
+    mapping(bytes32 agentId => PolicyAnchor) private _policies;
+    mapping(bytes32 workspaceId => mapping(address approver => bool)) private _workspaceApprovers;
+    mapping(bytes32 workspaceId => uint8) private _approvalThresholds;
 
     constructor(address admin) {
         if (admin == address(0)) revert ZeroAddress();
@@ -105,6 +135,121 @@ contract AegoraRegistry is AccessControl, Pausable, IAegoraRegistry {
         emit AgentAssetLimitsSet(agentId, asset, hardLimitBaseUnits, autonomousLimitBaseUnits);
     }
 
+    // ---------------------------------------------------------------- providers
+
+    function registerProvider(bytes32 workspaceId, bytes32 providerId, address payTo_, bytes32 metadataHash)
+        external
+        onlyRole(REGISTRAR_ROLE)
+        whenNotPaused
+    {
+        if (workspaceId == bytes32(0) || providerId == bytes32(0)) revert ZeroId();
+        if (payTo_ == address(0)) revert ZeroPayTo();
+        if (_providers[workspaceId][providerId].status != EntityStatus.None) {
+            revert ProviderAlreadyRegistered(providerId);
+        }
+        _providers[workspaceId][providerId] = ProviderRecord({
+            workspaceId: workspaceId, status: EntityStatus.Active, payTo: payTo_, metadataHash: metadataHash
+        });
+        emit ProviderRegistered(workspaceId, providerId, payTo_, metadataHash);
+    }
+
+    /// @dev Revocation is never paused-gated (gap 8).
+    function setProviderStatus(bytes32 workspaceId, bytes32 providerId, EntityStatus next)
+        external
+        onlyRole(REGISTRAR_ROLE)
+    {
+        ProviderRecord storage p = _providers[workspaceId][providerId];
+        EntityStatus prev = p.status;
+        if (prev == EntityStatus.None) revert UnknownProvider(providerId);
+        if (prev == EntityStatus.Revoked) revert ProviderRevokedTerminal(providerId);
+        if (next == EntityStatus.None || next == prev) revert InvalidStatusTransition(prev, next);
+        if (next != EntityStatus.Revoked && paused()) revert EnforcedPause();
+        p.status = next;
+        emit ProviderStatusChanged(workspaceId, providerId, prev, next);
+    }
+
+    function setProviderPayTo(bytes32 workspaceId, bytes32 providerId, address newPayTo)
+        external
+        onlyRole(REGISTRAR_ROLE)
+        whenNotPaused
+    {
+        ProviderRecord storage p = _providers[workspaceId][providerId];
+        if (p.status == EntityStatus.None) revert UnknownProvider(providerId);
+        if (p.status == EntityStatus.Revoked) revert ProviderRevokedTerminal(providerId);
+        if (newPayTo == address(0)) revert ZeroPayTo();
+        address old = p.payTo;
+        p.payTo = newPayTo;
+        emit ProviderPayToUpdated(workspaceId, providerId, old, newPayTo);
+    }
+
+    // ---------------------------------------------------------------- policies
+
+    function anchorPolicy(bytes32 agentId, bytes32 policyHash, uint64 version, uint64 expiresAt)
+        external
+        onlyRole(REGISTRAR_ROLE)
+        whenNotPaused
+    {
+        AgentRecord storage a = _agents[agentId];
+        if (a.status == EntityStatus.None) revert UnknownAgent(agentId);
+        if (a.status == EntityStatus.Revoked) revert AgentRevokedTerminal(agentId);
+        if (policyHash == bytes32(0)) revert ZeroPolicyHash();
+        PolicyAnchor storage p = _policies[agentId];
+        if (_policies[agentId].revoked) revert PolicyIsRevoked(agentId);
+        if (version <= p.version) revert PolicyVersionNotIncreasing(p.version, version);
+        if (expiresAt != 0 && expiresAt <= block.timestamp) revert InvalidPolicyExpiry(expiresAt);
+        _policies[agentId] = PolicyAnchor({
+            workspaceId: a.workspaceId,
+            policyHash: policyHash,
+            version: version,
+            exists: true,
+            expiresAt: expiresAt,
+            revoked: false
+        });
+        emit PolicyAnchored(agentId, a.workspaceId, policyHash, version, expiresAt);
+    }
+
+    function setPolicyExpiry(bytes32 agentId, uint64 expiresAt) external onlyRole(REGISTRAR_ROLE) whenNotPaused {
+        PolicyAnchor storage p = _policies[agentId];
+        if (!p.exists) revert UnknownPolicy(agentId);
+        if (p.revoked) revert PolicyIsRevoked(agentId);
+        if (expiresAt != 0 && expiresAt <= block.timestamp) revert InvalidPolicyExpiry(expiresAt);
+        p.expiresAt = expiresAt;
+        emit PolicyExpiryChanged(agentId, expiresAt);
+    }
+
+    /// @dev Revocation is never paused-gated (gap 8).
+    function revokePolicy(bytes32 agentId) external onlyRole(REGISTRAR_ROLE) {
+        PolicyAnchor storage p = _policies[agentId];
+        if (!p.exists) revert UnknownPolicy(agentId);
+        if (p.revoked) revert PolicyIsRevoked(agentId);
+        p.revoked = true;
+        emit PolicyRevoked(agentId);
+    }
+
+    // ---------------------------------------------------------------- workspace approvers
+
+    function setWorkspaceApprover(bytes32 workspaceId, address approver, bool active)
+        external
+        onlyRole(REGISTRAR_ROLE)
+        whenNotPaused
+    {
+        if (workspaceId == bytes32(0)) revert ZeroId();
+        if (approver == address(0)) revert ZeroAddress();
+        _workspaceApprovers[workspaceId][approver] = active;
+        emit WorkspaceApproverSet(workspaceId, approver, active);
+    }
+
+    function setWorkspaceApprovalThreshold(bytes32 workspaceId, uint8 threshold)
+        external
+        onlyRole(REGISTRAR_ROLE)
+        whenNotPaused
+    {
+        if (workspaceId == bytes32(0)) revert ZeroId();
+        if (threshold == 0) revert InvalidThreshold();
+        _approvalThresholds[workspaceId] = threshold;
+        emit WorkspaceApprovalThresholdSet(workspaceId, threshold);
+    }
+
     // ---------------------------------------------------------------- views
 
     function getAgent(bytes32 agentId) external view returns (AgentRecord memory) {
@@ -123,23 +268,25 @@ contract AegoraRegistry is AccessControl, Pausable, IAegoraRegistry {
         return _allowedHooks[hook];
     }
 
-    function getProvider(bytes32, bytes32) external pure returns (ProviderRecord memory p) {
-        return p;
+    function getProvider(bytes32 workspaceId, bytes32 providerId) external view returns (ProviderRecord memory) {
+        return _providers[workspaceId][providerId];
     }
 
-    function getPolicy(bytes32) external pure returns (PolicyAnchor memory p) {
-        return p;
+    function getPolicy(bytes32 agentId) external view returns (PolicyAnchor memory) {
+        return _policies[agentId];
     }
 
-    function isPolicyActive(bytes32) external pure returns (bool) {
-        return false;
+    function isPolicyActive(bytes32 agentId) external view returns (bool) {
+        PolicyAnchor storage p = _policies[agentId];
+        if (!p.exists || p.revoked) return false;
+        return p.expiresAt == 0 || block.timestamp <= p.expiresAt;
     }
 
-    function isWorkspaceApprover(bytes32, address) external pure returns (bool) {
-        return false;
+    function isWorkspaceApprover(bytes32 workspaceId, address approver) external view returns (bool) {
+        return _workspaceApprovers[workspaceId][approver];
     }
 
-    function getWorkspaceApprovalThreshold(bytes32) external pure returns (uint8) {
-        return 0;
+    function getWorkspaceApprovalThreshold(bytes32 workspaceId) external view returns (uint8) {
+        return _approvalThresholds[workspaceId];
     }
 }

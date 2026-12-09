@@ -101,3 +101,114 @@ contract AegoraRegistryAgentsTest is AegoraTestBase {
         registry.setHookAllowed(makeAddr("hook"), true);
     }
 }
+
+contract AegoraRegistryProvidersPoliciesTest is AegoraTestBase {
+    AegoraRegistry internal registry;
+
+    function setUp() public {
+        registry = new AegoraRegistry(admin);
+        vm.startPrank(admin);
+        registry.grantRole(registry.REGISTRAR_ROLE(), registrar);
+        registry.grantRole(registry.PAUSER_ROLE(), pauser);
+        vm.stopPrank();
+        vm.startPrank(registrar);
+        registry.registerAgent(WORKSPACE, AGENT, keccak256("meta"));
+        vm.stopPrank();
+    }
+
+    function test_sameProviderIdInTwoWorkspacesIsIsolated() public {
+        vm.startPrank(registrar);
+        registry.registerProvider(WORKSPACE, PROVIDER, payTo, keccak256("p1"));
+        registry.registerProvider(OTHER_WORKSPACE, PROVIDER, stranger, keccak256("p2"));
+        vm.stopPrank();
+
+        IAegoraRegistry.ProviderRecord memory a = registry.getProvider(WORKSPACE, PROVIDER);
+        IAegoraRegistry.ProviderRecord memory b = registry.getProvider(OTHER_WORKSPACE, PROVIDER);
+        assertEq(a.payTo, payTo);
+        assertEq(b.payTo, stranger);
+        assertEq(a.workspaceId, WORKSPACE);
+        assertEq(b.workspaceId, OTHER_WORKSPACE);
+    }
+
+    function test_registerProvider_rejectsZeroPayTo() public {
+        vm.prank(registrar);
+        vm.expectRevert(AegoraRegistry.ZeroPayTo.selector);
+        registry.registerProvider(WORKSPACE, PROVIDER, address(0), keccak256("p"));
+    }
+
+    function test_setProviderPayTo_rejectsRevokedProvider() public {
+        vm.startPrank(registrar);
+        registry.registerProvider(WORKSPACE, PROVIDER, payTo, keccak256("p"));
+        registry.setProviderStatus(WORKSPACE, PROVIDER, IAegoraRegistry.EntityStatus.Revoked);
+        vm.expectRevert(abi.encodeWithSelector(AegoraRegistry.ProviderRevokedTerminal.selector, PROVIDER));
+        registry.setProviderPayTo(WORKSPACE, PROVIDER, stranger);
+        vm.stopPrank();
+    }
+
+    function test_anchorPolicy_requiresStrictlyIncreasingVersion() public {
+        vm.startPrank(registrar);
+        registry.anchorPolicy(AGENT, POLICY_HASH, 1, 0);
+        vm.expectRevert(abi.encodeWithSelector(AegoraRegistry.PolicyVersionNotIncreasing.selector, 1, 1));
+        registry.anchorPolicy(AGENT, keccak256("policy:v1b"), 1, 0);
+        registry.anchorPolicy(AGENT, keccak256("policy:v2"), 2, 0);
+        vm.stopPrank();
+        assertEq(registry.getPolicy(AGENT).version, 2);
+    }
+
+    function test_anchorPolicy_rejectsPastExpiry() public {
+        vm.prank(registrar);
+        vm.expectRevert(abi.encodeWithSelector(AegoraRegistry.InvalidPolicyExpiry.selector, uint64(block.timestamp)));
+        registry.anchorPolicy(AGENT, POLICY_HASH, 1, uint64(block.timestamp));
+    }
+
+    function test_isPolicyActive_falseAfterExpiryAndRevocation() public {
+        vm.startPrank(registrar);
+        registry.anchorPolicy(AGENT, POLICY_HASH, 1, uint64(block.timestamp + 1 days));
+        vm.stopPrank();
+        assertTrue(registry.isPolicyActive(AGENT));
+        vm.warp(block.timestamp + 2 days);
+        assertFalse(registry.isPolicyActive(AGENT));
+    }
+
+    function test_revokePolicy_isNotPausedGated() public {
+        vm.prank(registrar);
+        registry.anchorPolicy(AGENT, POLICY_HASH, 1, 0);
+        vm.prank(pauser);
+        registry.pause();
+        vm.prank(registrar);
+        registry.revokePolicy(AGENT);
+        assertFalse(registry.isPolicyActive(AGENT));
+    }
+
+    function test_anchorPolicy_rejectsReanchorAfterRevocation() public {
+        vm.startPrank(registrar);
+        registry.anchorPolicy(AGENT, POLICY_HASH, 1, 0);
+        registry.revokePolicy(AGENT);
+        vm.expectRevert(abi.encodeWithSelector(AegoraRegistry.PolicyIsRevoked.selector, AGENT));
+        registry.anchorPolicy(AGENT, keccak256("policy:v2"), 2, 0);
+        vm.stopPrank();
+        assertFalse(registry.isPolicyActive(AGENT));
+    }
+
+    function test_setWorkspaceApprover_rejectsZeroApprover() public {
+        vm.prank(registrar);
+        vm.expectRevert(AegoraRegistry.ZeroAddress.selector);
+        registry.setWorkspaceApprover(WORKSPACE, address(0), true);
+    }
+
+    function test_setWorkspaceApprovalThreshold_rejectsZero() public {
+        vm.prank(registrar);
+        vm.expectRevert(AegoraRegistry.InvalidThreshold.selector);
+        registry.setWorkspaceApprovalThreshold(WORKSPACE, 0);
+    }
+
+    function test_approverAndThresholdRoundTrip() public {
+        vm.startPrank(registrar);
+        registry.setWorkspaceApprover(WORKSPACE, stranger, true);
+        registry.setWorkspaceApprovalThreshold(WORKSPACE, 2);
+        vm.stopPrank();
+        assertTrue(registry.isWorkspaceApprover(WORKSPACE, stranger));
+        assertFalse(registry.isWorkspaceApprover(OTHER_WORKSPACE, stranger));
+        assertEq(registry.getWorkspaceApprovalThreshold(WORKSPACE), 2);
+    }
+}
