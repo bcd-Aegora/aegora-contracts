@@ -143,7 +143,7 @@ contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
         bytes32 hookDataHash = hook == address(0) ? bytes32(0) : keccak256(hookData);
         paymentManager.consume(paymentId, agentId, payTo_, asset, amount, hook, hookDataHash);
 
-        uint256 hookReceived;
+        uint256 hookReceived = 0;
         if (hook == address(0)) {
             IERC20(asset).safeTransfer(payTo_, amount);
         } else {
@@ -152,6 +152,7 @@ contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
             uint256 hookBefore = IERC20(asset).balanceOf(hook);
             IERC20(asset).safeTransfer(hook, amount);
             hookReceived = IERC20(asset).balanceOf(hook) - hookBefore;
+            // slither-disable-next-line incorrect-equality: Fail closed on fee-on-transfer assets; hook must receive a positive balance delta. test_feeOnTransferHookCountsReceivedAmount in AegoraSpendVaultExecution.t.sol
             if (hookReceived == 0) revert ZeroReceived();
             IAegoraSettlementHook(hook)
                 .onSettled(paymentId, workspaceId, agentId, payTo_, asset, hookReceived, hookData);
@@ -172,6 +173,7 @@ contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
         uint256 before = IERC20(asset).balanceOf(address(this));
         IERC20(asset).safeTransferFrom(msg.sender, address(this), amount);
         uint256 received = IERC20(asset).balanceOf(address(this)) - before;
+        // slither-disable-next-line incorrect-equality: Fail closed on fee-on-transfer refunds; vault credits only measured inbound amount. test_refundFromHookCreditsWithoutResettingSpent in AegoraSpendVaultExecution.t.sol
         if (received == 0) revert ZeroReceived();
 
         _balances[agentId][asset] += received;

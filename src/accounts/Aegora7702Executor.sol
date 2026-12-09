@@ -190,6 +190,7 @@ contract Aegora7702Executor {
     }
 
     function _call(address target, uint256 value, bytes memory data) internal returns (bytes memory) {
+        // slither-disable-next-line arbitrary-send-eth,calls-loop,low-level-calls: Session keys are gated by _validateSessionCall (single target/selector/value cap); owner may self-call arbitrary targets by design. test_sessionKeyCanCallAllowedTarget, test_wrongTargetReverts in Aegora7702Executor.t.sol
         (bool ok, bytes memory ret) = target.call{value: value}(data);
         if (!ok) revert CallFailed(ret);
         return ret;

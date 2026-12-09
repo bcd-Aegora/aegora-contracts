@@ -127,7 +127,7 @@ contract AegoraPaymentManager is AccessControl, Pausable, EIP712, IAegoraPayment
             revert HardLimitExceeded(p.amountBaseUnits, limit.hardLimitBaseUnits);
         }
 
-        uint8 approverCount;
+        uint8 approverCount = 0;
         bool mustVerify = p.requiresApproval || p.amountBaseUnits > limit.autonomousLimitBaseUnits;
         if (mustVerify) {
             approverCount = _verifyApprovals(p, approverSignatures);
