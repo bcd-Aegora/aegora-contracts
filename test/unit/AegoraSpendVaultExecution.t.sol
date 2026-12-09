@@ -3,8 +3,10 @@ pragma solidity ^0.8.28;
 
 import {ProtocolFixture} from "../helpers/ProtocolFixture.sol";
 import {AegoraSpendVault} from "../../src/AegoraSpendVault.sol";
+import {IAegoraRegistry} from "../../src/interfaces/IAegoraRegistry.sol";
 import {MockSettlementHook} from "../mocks/MockSettlementHook.sol";
 import {FeeOnTransferToken} from "../mocks/FeeOnTransferToken.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 
 contract AegoraSpendVaultExecutionTest is ProtocolFixture {
     MockSettlementHook internal hook;
@@ -40,6 +42,11 @@ contract AegoraSpendVaultExecutionTest is ProtocolFixture {
         assertEq(usdc.balanceOf(address(hook)), 40e6);
         assertEq(hook.callCount(), 1);
         assertEq(usdc.balanceOf(payTo), 0);
+        (,, bytes32 agentId_, address payTo_, address asset_, uint256 amount_,) = hook.calls(0);
+        assertEq(agentId_, AGENT);
+        assertEq(payTo_, payTo);
+        assertEq(asset_, address(usdc));
+        assertEq(amount_, 40e6);
     }
 
     function test_hookWithoutAllowlistReverts() public {
@@ -67,7 +74,7 @@ contract AegoraSpendVaultExecutionTest is ProtocolFixture {
     function test_executeRequiresExecutorRole() public {
         _authorizeAutonomous(bytes32("p5"), address(usdc), 1e6, address(0), bytes32(0));
         vm.prank(stranger);
-        vm.expectRevert();
+        vm.expectPartialRevert(bytes4(keccak256("AccessControlUnauthorizedAccount(address,bytes32)")));
         vault.executePayment(bytes32("p5"), AGENT, address(usdc), payTo, 1e6, address(0), "");
     }
 
@@ -96,7 +103,7 @@ contract AegoraSpendVaultExecutionTest is ProtocolFixture {
         vm.prank(pauser);
         vault.pause();
         vm.prank(executor);
-        vm.expectRevert();
+        vm.expectRevert(abi.encodeWithSelector(Pausable.EnforcedPause.selector));
         vault.executePayment(bytes32("pz"), AGENT, address(usdc), payTo, 1e6, address(0), "");
     }
 
@@ -124,6 +131,51 @@ contract AegoraSpendVaultExecutionTest is ProtocolFixture {
 
         assertEq(vault.spentToday(AGENT, address(usdc)), spentBefore);
         assertEq(vault.balanceOf(AGENT, address(usdc)), 2_000e6);
+    }
+
+    function test_refundAfterLocalRevokeIsCredited() public {
+        bytes memory data = abi.encode(stranger, uint64(block.timestamp + 1 days), keccak256("t"));
+        _authorizeAutonomous(bytes32("rfl"), address(usdc), 30e6, address(hook), keccak256(data));
+        vm.prank(executor);
+        vault.executePayment(bytes32("rfl"), AGENT, address(usdc), payTo, 30e6, address(hook), data);
+        assertEq(vault.balanceOf(AGENT, address(usdc)), 1_970e6);
+
+        vm.prank(pauser);
+        vault.revokeAgent(AGENT);
+
+        vm.startPrank(address(hook));
+        usdc.mint(address(hook), 30e6);
+        usdc.approve(address(vault), 30e6);
+        vault.refundFromHook(AGENT, address(usdc), 30e6);
+        vm.stopPrank();
+
+        assertEq(vault.balanceOf(AGENT, address(usdc)), 2_000e6);
+    }
+
+    function test_refundAfterRegistryRevokeIsCredited() public {
+        bytes memory data = abi.encode(stranger, uint64(block.timestamp + 1 days), keccak256("t"));
+        _authorizeAutonomous(bytes32("rfr"), address(usdc), 30e6, address(hook), keccak256(data));
+        vm.prank(executor);
+        vault.executePayment(bytes32("rfr"), AGENT, address(usdc), payTo, 30e6, address(hook), data);
+        assertEq(vault.balanceOf(AGENT, address(usdc)), 1_970e6);
+
+        vm.prank(registrar);
+        registry.setAgentStatus(AGENT, IAegoraRegistry.EntityStatus.Revoked);
+
+        vm.startPrank(address(hook));
+        usdc.mint(address(hook), 30e6);
+        usdc.approve(address(vault), 30e6);
+        vault.refundFromHook(AGENT, address(usdc), 30e6);
+        vm.stopPrank();
+
+        assertEq(vault.balanceOf(AGENT, address(usdc)), 2_000e6);
+    }
+
+    function test_refundForUnknownAgentReverts() public {
+        bytes32 ghost = bytes32("ghost");
+        vm.prank(address(hook));
+        vm.expectRevert(abi.encodeWithSelector(AegoraSpendVault.UnknownAgent.selector, ghost));
+        vault.refundFromHook(ghost, address(usdc), 1);
     }
 
     function test_refundFromNonHookReverts() public {

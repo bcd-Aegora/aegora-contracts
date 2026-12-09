@@ -166,11 +166,13 @@ contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
         if (!registry.isHookAllowed(msg.sender)) revert CallerNotHook(msg.sender);
         if (amount == 0) revert ZeroAmount();
         if (!registry.isAssetAllowed(asset)) revert AssetNotAllowed(asset);
-        _requireUsableAgent(agentId);
+        IAegoraRegistry.AgentRecord memory a = registry.getAgent(agentId);
+        if (a.status == IAegoraRegistry.EntityStatus.None) revert UnknownAgent(agentId);
 
         uint256 before = IERC20(asset).balanceOf(address(this));
         IERC20(asset).safeTransferFrom(msg.sender, address(this), amount);
         uint256 received = IERC20(asset).balanceOf(address(this)) - before;
+        if (received == 0) revert ZeroReceived();
 
         _balances[agentId][asset] += received;
         emit RefundCredited(agentId, asset, msg.sender, received);
