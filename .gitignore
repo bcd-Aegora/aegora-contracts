@@ -12,6 +12,4 @@ typechain-types/
 
 # Foundry
 out/
-cache/
 broadcast/*/31337/
-.env
