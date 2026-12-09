@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.28;
+
+import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {IAegoraRegistry} from "./interfaces/IAegoraRegistry.sol";
+import {IAegoraPaymentManager} from "./interfaces/IAegoraPaymentManager.sol";
+
+/// @notice Multi-asset, per-agent fund custody with daily caps and a local kill switch (spec §4.4).
+/// @dev Only EXECUTOR_ROLE may spend, and only after PaymentManager.consume succeeds.
+contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
+    using SafeERC20 for IERC20;
+
+    bytes32 public constant EXECUTOR_ROLE = keccak256("EXECUTOR_ROLE");
+    bytes32 public constant FUND_MANAGER_ROLE = keccak256("FUND_MANAGER_ROLE");
+    bytes32 public constant PAUSER_ROLE = keccak256("PAUSER_ROLE");
+
+    IAegoraRegistry public immutable registry;
+    IAegoraPaymentManager public immutable paymentManager;
+
+    error ZeroAddress();
+    error ZeroAmount();
+    error AssetNotAllowed(address asset);
+    error UnknownAgent(bytes32 agentId);
+    error AgentRevokedInRegistry(bytes32 agentId);
+    error AgentRevokedLocally(bytes32 agentId);
+    error AlreadyRevokedLocally(bytes32 agentId);
+    error InsufficientBalance(bytes32 agentId, address asset, uint256 requested, uint256 available);
+    error DailyLimitExceeded(bytes32 agentId, address asset, uint256 requested, uint256 remaining);
+
+    event Deposited(bytes32 indexed agentId, address indexed asset, address indexed from, uint256 received);
+    event Withdrawn(bytes32 indexed agentId, address indexed asset, address indexed to, uint256 amount);
+    event DailyLimitSet(bytes32 indexed agentId, address indexed asset, uint256 limit);
+    event AgentRevokedLocallyEvent(bytes32 indexed agentId);
+
+    mapping(bytes32 agentId => mapping(address asset => uint256)) private _balances;
+    mapping(bytes32 agentId => mapping(address asset => uint256)) private _dailyLimits;
+    mapping(bytes32 agentId => mapping(address asset => mapping(uint256 day => uint256))) private _spent;
+    mapping(bytes32 agentId => bool) private _revokedAgents;
+
+    constructor(address admin, address registry_, address paymentManager_) {
+        if (admin == address(0) || registry_ == address(0) || paymentManager_ == address(0)) revert ZeroAddress();
+        registry = IAegoraRegistry(registry_);
+        paymentManager = IAegoraPaymentManager(paymentManager_);
+        _grantRole(DEFAULT_ADMIN_ROLE, admin);
+    }
+
+    function pause() external onlyRole(PAUSER_ROLE) {
+        _pause();
+    }
+
+    function unpause() external onlyRole(PAUSER_ROLE) {
+        _unpause();
+    }
+
+    // ------------------------------------------------------------ funding
+
+    function deposit(bytes32 agentId, address asset, uint256 amount) external whenNotPaused nonReentrant {
+        if (amount == 0) revert ZeroAmount();
+        if (!registry.isAssetAllowed(asset)) revert AssetNotAllowed(asset);
+        _requireUsableAgent(agentId);
+
+        uint256 before = IERC20(asset).balanceOf(address(this));
+        IERC20(asset).safeTransferFrom(msg.sender, address(this), amount);
+        uint256 received = IERC20(asset).balanceOf(address(this)) - before;
+
+        _balances[agentId][asset] += received;
+        emit Deposited(agentId, asset, msg.sender, received);
+    }
+
+    function setDailyLimit(bytes32 agentId, address asset, uint256 limit) external onlyRole(FUND_MANAGER_ROLE) {
+        if (!registry.isAssetAllowed(asset)) revert AssetNotAllowed(asset);
+        _requireUsableAgent(agentId);
+        _dailyLimits[agentId][asset] = limit;
+        emit DailyLimitSet(agentId, asset, limit);
+    }
+
+    // ------------------------------------------------------------ treasury
+
+    /// @dev Works while paused and for revoked agents so the treasury can always recover funds (spec §4.4).
+    function withdraw(bytes32 agentId, address asset, address to, uint256 amount)
+        external
+        onlyRole(FUND_MANAGER_ROLE)
+        nonReentrant
+    {
+        if (to == address(0)) revert ZeroAddress();
+        if (amount == 0) revert ZeroAmount();
+        uint256 available = _balances[agentId][asset];
+        if (available < amount) revert InsufficientBalance(agentId, asset, amount, available);
+        _balances[agentId][asset] = available - amount;
+        IERC20(asset).safeTransfer(to, amount);
+        emit Withdrawn(agentId, asset, to, amount);
+    }
+
+    /// @dev Never paused-gated (gap 8). Permanent local kill switch, effective even if Registry sync lags.
+    function revokeAgent(bytes32 agentId) external onlyRole(PAUSER_ROLE) {
+        if (_revokedAgents[agentId]) revert AlreadyRevokedLocally(agentId);
+        _revokedAgents[agentId] = true;
+        emit AgentRevokedLocallyEvent(agentId);
+    }
+
+    // ------------------------------------------------------------ internal
+
+    function _requireUsableAgent(bytes32 agentId) internal view {
+        if (_revokedAgents[agentId]) revert AgentRevokedLocally(agentId);
+        IAegoraRegistry.AgentRecord memory a = registry.getAgent(agentId);
+        if (a.status == IAegoraRegistry.EntityStatus.None) revert UnknownAgent(agentId);
+        if (a.status == IAegoraRegistry.EntityStatus.Revoked) revert AgentRevokedInRegistry(agentId);
+    }
+
+    /// @dev Counts `amount` against today's cap. Refunds never decrement this counter (spec §4.4 invariant).
+    function _spendDaily(bytes32 agentId, address asset, uint256 amount) internal {
+        uint256 day = block.timestamp / 1 days;
+        uint256 used = _spent[agentId][asset][day];
+        uint256 limit = _dailyLimits[agentId][asset];
+        uint256 remaining = limit > used ? limit - used : 0;
+        if (amount > remaining) revert DailyLimitExceeded(agentId, asset, amount, remaining);
+        _spent[agentId][asset][day] = used + amount;
+    }
+
+    // ------------------------------------------------------------ views
+
+    function balanceOf(bytes32 agentId, address asset) external view returns (uint256) {
+        return _balances[agentId][asset];
+    }
+
+    function dailyLimitOf(bytes32 agentId, address asset) external view returns (uint256) {
+        return _dailyLimits[agentId][asset];
+    }
+
+    function spentToday(bytes32 agentId, address asset) external view returns (uint256) {
+        return _spent[agentId][asset][block.timestamp / 1 days];
+    }
+
+    function isAgentRevokedLocally(bytes32 agentId) external view returns (bool) {
+        return _revokedAgents[agentId];
+    }
+}
