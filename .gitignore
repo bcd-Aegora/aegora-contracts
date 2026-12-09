@@ -13,3 +13,4 @@ typechain-types/
 # Foundry
 out/
 broadcast/*/31337/
+deployments/anvil-31337.json
