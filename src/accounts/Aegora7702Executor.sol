@@ -99,6 +99,11 @@ contract Aegora7702Executor {
         if (c.registry == address(0)) revert ZeroAddress();
         if (c.target == address(0)) revert ZeroAddress();
         if (c.target == address(this)) revert InvalidKey();
+        // transferFrom moves tokens from a third party and its argument layout differs from transfer/approve,
+        // so the per-call caps cannot be enforced on it. Fail closed at configuration time.
+        if (c.selector == IERC20.transferFrom.selector) revert SelectorNotAllowed(c.selector);
+        bool tokenSelector = c.selector == IERC20.transfer.selector || c.selector == IERC20.approve.selector;
+        if (tokenSelector && c.allowedRecipient == address(0)) revert ZeroAddress();
         if (c.validAfter >= c.validUntil || c.validUntil <= block.timestamp) revert InvalidWindow();
         Storage storage s = _s();
         s.sessionKeys[key] = SessionKey({
@@ -176,7 +181,7 @@ contract Aegora7702Executor {
         if (sel == IERC20.transfer.selector || sel == IERC20.approve.selector) {
             if (data.length < 68) revert MalformedTokenCall();
             (address to, uint256 amount) = abi.decode(data[4:], (address, uint256));
-            if (k.allowedRecipient != address(0) && to != k.allowedRecipient) revert RecipientNotAllowed(to);
+            if (to != k.allowedRecipient) revert RecipientNotAllowed(to);
             if (amount > k.maxTokenAmountPerCall) revert TokenAmountExceeded(amount);
             uint256 next = k.cumulativeTokenSpent + amount;
             if (next > k.maxCumulativeTokenAmount) revert CumulativeCapExceeded(next);

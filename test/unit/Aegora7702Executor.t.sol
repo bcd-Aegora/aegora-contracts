@@ -171,4 +171,31 @@ contract Aegora7702ExecutorTest is AegoraTestBase {
         vm.expectRevert(Aegora7702Executor.InvalidKey.selector);
         account.setSessionKey(sessionKey, _config(address(account), MockTarget.bump.selector));
     }
+
+    function test_sessionKeyRejectsTransferFrom() public {
+        // transferFrom would bypass the recipient and token caps, so it cannot be configured.
+        vm.prank(owner);
+        vm.expectRevert(
+            abi.encodeWithSelector(Aegora7702Executor.SelectorNotAllowed.selector, IERC20.transferFrom.selector)
+        );
+        account.setSessionKey(sessionKey, _config(address(usdc), IERC20.transferFrom.selector));
+    }
+
+    function test_tokenSessionRequiresRecipient() public {
+        // A zero allowedRecipient would disable the recipient check for transfer and approve.
+        Aegora7702Executor.SessionKeyConfig memory c = _config(address(usdc), IERC20.transfer.selector);
+        c.allowedRecipient = address(0);
+        vm.prank(owner);
+        vm.expectRevert(Aegora7702Executor.ZeroAddress.selector);
+        account.setSessionKey(sessionKey, c);
+    }
+
+    function test_revokedPolicyBlocksSessionKey() public {
+        _installSessionKey(address(target), MockTarget.bump.selector);
+        vm.prank(registrar);
+        registry.revokePolicy(AGENT);
+        vm.prank(sessionKey);
+        vm.expectRevert(abi.encodeWithSelector(Aegora7702Executor.PolicyNotActive.selector, AGENT));
+        account.execute(address(target), 0, abi.encodeWithSelector(MockTarget.bump.selector, 1));
+    }
 }
