@@ -13,15 +13,15 @@ import {MockERC20} from "../mocks/MockERC20.sol";
 
 /// @dev Deploys and wires the core protocol. Later tasks extend this with escrow, executor and module.
 abstract contract ProtocolFixture is AegoraTestBase {
-    uint256 internal constant HARD_LIMIT = 1_000e6;
-    uint256 internal constant AUTONOMOUS_LIMIT = 100e6;
+    uint256 public constant HARD_LIMIT = 1_000e6;
+    uint256 public constant AUTONOMOUS_LIMIT = 100e6;
 
-    AegoraRegistry internal registry;
+    AegoraRegistry public registry;
     AegoraEvidenceRegistry internal evidence;
-    AegoraPaymentManager internal pm;
-    AegoraSpendVault internal vault;
+    AegoraPaymentManager public pm;
+    AegoraSpendVault public vault;
     AegoraEscrowHook internal escrow;
-    MockERC20 internal usdc;
+    MockERC20 public usdc;
     MockERC20 internal eurc;
 
     function _deployCore() internal {
@@ -116,5 +116,43 @@ abstract contract ProtocolFixture is AegoraTestBase {
         bytes[] memory sigs = _sortedApprovals(keys, pm.hashPaymentApproval(p));
         vm.prank(authorizer);
         pm.authorize(p, sigs);
+    }
+
+    function authorizeAutonomousPublic(bytes32 id, uint256 amount) external {
+        _authorizeAutonomous(id, address(usdc), amount, address(0), bytes32(0));
+    }
+
+    function paramsPublic(bytes32 id, uint256 amount)
+        external
+        view
+        returns (IAegoraPaymentManager.AuthorizationParams memory)
+    {
+        return _params(id, address(usdc), amount, address(0), bytes32(0));
+    }
+
+    function authorizeWithoutApprovalsPublic(bytes32 id, uint256 amount) external {
+        bytes[] memory none = new bytes[](0);
+        vm.prank(authorizer);
+        pm.authorize(_params(id, address(usdc), amount, address(0), bytes32(0)), none);
+    }
+
+    function executePaymentPublic(bytes32 paymentId, uint256 amountBaseUnits) external {
+        vm.prank(executor);
+        vault.executePayment(paymentId, AGENT, address(usdc), payTo, amountBaseUnits, address(0), "");
+    }
+
+    function revokeAgentPublic() external {
+        vm.prank(pauser);
+        vault.revokeAgent(AGENT);
+    }
+
+    function pauseAgentPublic() external {
+        vm.prank(registrar);
+        registry.setAgentStatus(AGENT, IAegoraRegistry.EntityStatus.Paused);
+    }
+
+    function withdrawPublic(uint256 amount) external {
+        vm.prank(fundManager);
+        vault.withdraw(AGENT, address(usdc), stranger, amount);
     }
 }

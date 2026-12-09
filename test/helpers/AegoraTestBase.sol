@@ -6,7 +6,7 @@ import {Test} from "forge-std/Test.sol";
 abstract contract AegoraTestBase is Test {
     bytes32 internal constant WORKSPACE = keccak256("workspace:acme");
     bytes32 internal constant OTHER_WORKSPACE = keccak256("workspace:globex");
-    bytes32 internal constant AGENT = keccak256("agent:buyer-1");
+    bytes32 public constant AGENT = keccak256("agent:buyer-1");
     bytes32 internal constant PROVIDER = keccak256("provider:api-x");
     bytes32 internal constant POLICY_HASH = keccak256("policy:v1");
 
@@ -15,16 +15,16 @@ abstract contract AegoraTestBase is Test {
     uint256 internal constant APPROVER_C_KEY = 0xC0DE;
 
     address internal admin = makeAddr("admin");
-    address internal registrar = makeAddr("registrar");
-    address internal authorizer = makeAddr("authorizer");
+    address public registrar = makeAddr("registrar");
+    address public authorizer = makeAddr("authorizer");
     address internal settler = makeAddr("settler");
-    address internal executor = makeAddr("executor");
-    address internal fundManager = makeAddr("fundManager");
-    address internal pauser = makeAddr("pauser");
+    address public executor = makeAddr("executor");
+    address public fundManager = makeAddr("fundManager");
+    address public pauser = makeAddr("pauser");
     address internal evidenceAnchor = makeAddr("evidenceAnchor");
     address internal disputeResolver = makeAddr("disputeResolver");
-    address internal payTo = makeAddr("payTo");
-    address internal stranger = makeAddr("stranger");
+    address public payTo = makeAddr("payTo");
+    address public stranger = makeAddr("stranger");
 
     /// @dev Signs `digest` with each key and returns signatures sorted by ascending signer address.
     function _sortedApprovals(uint256[] memory keys, bytes32 digest) internal returns (bytes[] memory raw) {
