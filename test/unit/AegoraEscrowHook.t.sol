@@ -166,6 +166,23 @@ contract AegoraEscrowHookTest is ProtocolFixture {
         );
     }
 
+    function test_onSettledSolvencyBoundary() public {
+        bytes memory data = abi.encode(evaluator, deadline, TERMS);
+
+        // Escrow holds one base unit less than the claimed amount: the credit must be rejected.
+        usdc.mint(address(escrow), ESCROW_AMOUNT - 1);
+        vm.prank(address(vault));
+        vm.expectRevert(abi.encodeWithSelector(AegoraEscrowHook.Insolvent.selector, address(usdc)));
+        escrow.onSettled(bytes32("ins1"), WORKSPACE, AGENT, payTo, address(usdc), ESCROW_AMOUNT, data);
+        assertEq(escrow.totalEscrowed(address(usdc)), 0);
+
+        // Exactly enough backing: the credit must be accepted.
+        usdc.mint(address(escrow), 1);
+        vm.prank(address(vault));
+        escrow.onSettled(bytes32("ins1"), WORKSPACE, AGENT, payTo, address(usdc), ESCROW_AMOUNT, data);
+        assertEq(escrow.totalEscrowed(address(usdc)), ESCROW_AMOUNT);
+    }
+
     function test_onSettledRejectsZeroEvaluatorAndPastDeadline() public {
         // Only the vault can call onSettled. Exercise the validation through a real vault call.
         bytes memory badEvaluator = abi.encode(address(0), deadline, TERMS);
