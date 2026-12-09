@@ -8,6 +8,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IAegoraRegistry} from "./interfaces/IAegoraRegistry.sol";
 import {IAegoraPaymentManager} from "./interfaces/IAegoraPaymentManager.sol";
+import {IAegoraSettlementHook} from "./interfaces/IAegoraSettlementHook.sol";
 
 /// @notice Multi-asset, per-agent fund custody with daily caps and a local kill switch (spec §4.4).
 /// @dev Only EXECUTOR_ROLE may spend, and only after PaymentManager.consume succeeds.
@@ -30,11 +31,25 @@ contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
     error AlreadyRevokedLocally(bytes32 agentId);
     error InsufficientBalance(bytes32 agentId, address asset, uint256 requested, uint256 available);
     error DailyLimitExceeded(bytes32 agentId, address asset, uint256 requested, uint256 remaining);
+    error UnexpectedHookData();
+    error HookNotAllowed(address hook);
+    error ZeroReceived();
+    error CallerNotHook(address caller);
 
     event Deposited(bytes32 indexed agentId, address indexed asset, address indexed from, uint256 received);
     event Withdrawn(bytes32 indexed agentId, address indexed asset, address indexed to, uint256 amount);
     event DailyLimitSet(bytes32 indexed agentId, address indexed asset, uint256 limit);
     event AgentRevokedLocallyEvent(bytes32 indexed agentId);
+    event PaymentExecuted(
+        bytes32 indexed paymentId,
+        bytes32 indexed agentId,
+        address indexed asset,
+        address payTo,
+        uint256 amount,
+        address hook,
+        uint256 hookReceived
+    );
+    event RefundCredited(bytes32 indexed agentId, address indexed asset, address indexed hook, uint256 received);
 
     mapping(bytes32 agentId => mapping(address asset => uint256)) private _balances;
     mapping(bytes32 agentId => mapping(address asset => uint256)) private _dailyLimits;
@@ -100,6 +115,65 @@ contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
         if (_revokedAgents[agentId]) revert AlreadyRevokedLocally(agentId);
         _revokedAgents[agentId] = true;
         emit AgentRevokedLocallyEvent(agentId);
+    }
+
+    // ------------------------------------------------------------ execution
+
+    /// @dev Effects before interactions. PaymentManager.consume is the authorization gate: if it reverts, the
+    ///      whole call reverts and no balance or counter changes persist.
+    function executePayment(
+        bytes32 paymentId,
+        bytes32 agentId,
+        address asset,
+        address payTo_,
+        uint256 amount,
+        address hook,
+        bytes calldata hookData
+    ) external onlyRole(EXECUTOR_ROLE) whenNotPaused nonReentrant {
+        if (_revokedAgents[agentId]) revert AgentRevokedLocally(agentId);
+        if (amount == 0) revert ZeroAmount();
+        if (hook == address(0) && hookData.length != 0) revert UnexpectedHookData();
+
+        uint256 available = _balances[agentId][asset];
+        if (available < amount) revert InsufficientBalance(agentId, asset, amount, available);
+        _spendDaily(agentId, asset, amount);
+
+        _balances[agentId][asset] = available - amount;
+
+        bytes32 hookDataHash = hook == address(0) ? bytes32(0) : keccak256(hookData);
+        paymentManager.consume(paymentId, agentId, payTo_, asset, amount, hook, hookDataHash);
+
+        uint256 hookReceived;
+        if (hook == address(0)) {
+            IERC20(asset).safeTransfer(payTo_, amount);
+        } else {
+            if (!registry.isHookAllowed(hook)) revert HookNotAllowed(hook);
+            bytes32 workspaceId = registry.getAgent(agentId).workspaceId;
+            uint256 hookBefore = IERC20(asset).balanceOf(hook);
+            IERC20(asset).safeTransfer(hook, amount);
+            hookReceived = IERC20(asset).balanceOf(hook) - hookBefore;
+            if (hookReceived == 0) revert ZeroReceived();
+            IAegoraSettlementHook(hook)
+                .onSettled(paymentId, workspaceId, agentId, payTo_, asset, hookReceived, hookData);
+        }
+
+        emit PaymentExecuted(paymentId, agentId, asset, payTo_, amount, hook, hookReceived);
+    }
+
+    /// @notice Allowlisted hooks return funds here (escrow refunds). Deliberately does not reset daily spend.
+    /// @dev Not paused-gated: refunds must flow during an incident (gap 8).
+    function refundFromHook(bytes32 agentId, address asset, uint256 amount) external nonReentrant {
+        if (!registry.isHookAllowed(msg.sender)) revert CallerNotHook(msg.sender);
+        if (amount == 0) revert ZeroAmount();
+        if (!registry.isAssetAllowed(asset)) revert AssetNotAllowed(asset);
+        _requireUsableAgent(agentId);
+
+        uint256 before = IERC20(asset).balanceOf(address(this));
+        IERC20(asset).safeTransferFrom(msg.sender, address(this), amount);
+        uint256 received = IERC20(asset).balanceOf(address(this)) - before;
+
+        _balances[agentId][asset] += received;
+        emit RefundCredited(agentId, asset, msg.sender, received);
     }
 
     // ------------------------------------------------------------ internal
