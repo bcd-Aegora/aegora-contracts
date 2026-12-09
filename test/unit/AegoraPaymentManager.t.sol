@@ -153,8 +153,35 @@ contract AegoraPaymentManagerTest is AegoraTestBase {
         keys[0] = APPROVER_A_KEY;
         keys[1] = APPROVER_B_KEY;
         bytes[] memory sigs = _sortedApprovals(keys, pm.hashPaymentApproval(p));
+        address addrA = vm.addr(APPROVER_A_KEY);
+        address addrB = vm.addr(APPROVER_B_KEY);
+        // Swapped order passes the higher-address signer first; the second recover triggers ApproverOrderInvalid.
+        address expectedInvalidSigner = addrA < addrB ? addrA : addrB;
         (sigs[0], sigs[1]) = (sigs[1], sigs[0]);
         vm.prank(authorizer);
+        vm.expectRevert(
+            abi.encodeWithSelector(AegoraPaymentManager.ApproverOrderInvalid.selector, expectedInvalidSigner)
+        );
+        pm.authorize(p, sigs);
+    }
+
+    function test_authorize_junkSignatureReverts() public {
+        bytes32 payControl = keccak256("pay:junk-control");
+        IAegoraPaymentManager.AuthorizationParams memory control = _params(payControl, AUTONOMOUS + 1, false);
+        uint256[] memory keys = new uint256[](2);
+        keys[0] = APPROVER_A_KEY;
+        keys[1] = APPROVER_C_KEY;
+        bytes[] memory validSigs = _sortedApprovals(keys, pm.hashPaymentApproval(control));
+        vm.prank(authorizer);
+        pm.authorize(control, validSigs);
+        assertEq(pm.getAuthorization(payControl).approverCount, 2);
+
+        IAegoraPaymentManager.AuthorizationParams memory p = _params(PAY_1, AUTONOMOUS + 1, false);
+        bytes[] memory sigs = new bytes[](2);
+        sigs[0] = hex"00";
+        sigs[1] = new bytes(65);
+        vm.prank(authorizer);
+        // Revert is from OpenZeppelin ECDSA.recover, not from approval-policy errors.
         vm.expectRevert();
         pm.authorize(p, sigs);
     }
@@ -299,6 +326,49 @@ contract AegoraPaymentManagerTest is AegoraTestBase {
         vm.prank(settler);
         vm.expectRevert(abi.encodeWithSelector(AegoraPaymentManager.BindingMismatch.selector, PAY_1));
         pm.consume(PAY_1, AGENT, payTo, address(usdc), 10e6 + 1, address(0), bytes32(0));
+    }
+
+    function test_consume_wrongPayToAfterAuthorizeReverts() public {
+        _authorizedAutonomous();
+        vm.prank(settler);
+        vm.expectRevert(abi.encodeWithSelector(AegoraPaymentManager.BindingMismatch.selector, PAY_1));
+        pm.consume(PAY_1, AGENT, stranger, address(usdc), 10e6, address(0), bytes32(0));
+    }
+
+    function test_consume_reverifiesLoweredHardLimit() public {
+        _authorizedAutonomous();
+        vm.prank(registrar);
+        registry.setAgentAssetLimits(AGENT, address(usdc), 5e6, 1e6);
+        vm.prank(settler);
+        vm.expectRevert(abi.encodeWithSelector(AegoraPaymentManager.HardLimitExceeded.selector, 10e6, 5e6));
+        pm.consume(PAY_1, AGENT, payTo, address(usdc), 10e6, address(0), bytes32(0));
+    }
+
+    function test_consume_afterProviderRevokedReverts() public {
+        _authorizedAutonomous();
+        vm.prank(registrar);
+        registry.setProviderStatus(WORKSPACE, PROVIDER, IAegoraRegistry.EntityStatus.Revoked);
+        vm.prank(settler);
+        vm.expectRevert(abi.encodeWithSelector(AegoraPaymentManager.ProviderNotActive.selector, PROVIDER));
+        pm.consume(PAY_1, AGENT, payTo, address(usdc), 10e6, address(0), bytes32(0));
+    }
+
+    function test_consume_afterAssetRemovedFromAllowlistReverts() public {
+        _authorizedAutonomous();
+        vm.prank(admin);
+        registry.setAssetAllowed(address(usdc), false);
+        vm.prank(settler);
+        vm.expectRevert(abi.encodeWithSelector(AegoraPaymentManager.AssetNotAllowed.selector, address(usdc)));
+        pm.consume(PAY_1, AGENT, payTo, address(usdc), 10e6, address(0), bytes32(0));
+    }
+
+    function test_consume_afterPolicyRevokedReverts() public {
+        _authorizedAutonomous();
+        vm.prank(registrar);
+        registry.revokePolicy(AGENT);
+        vm.prank(settler);
+        vm.expectRevert(abi.encodeWithSelector(AegoraPaymentManager.PolicyNotLive.selector, AGENT));
+        pm.consume(PAY_1, AGENT, payTo, address(usdc), 10e6, address(0), bytes32(0));
     }
 
     function test_consume_afterRevokeReverts() public {
