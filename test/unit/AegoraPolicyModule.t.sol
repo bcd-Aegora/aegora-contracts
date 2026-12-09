@@ -8,6 +8,7 @@ import {AegoraSpendVault} from "../../src/AegoraSpendVault.sol";
 import {AegoraPolicyModule} from "../../src/modules/AegoraPolicyModule.sol";
 import {IAegoraRegistry} from "../../src/interfaces/IAegoraRegistry.sol";
 import {MockERC20} from "../mocks/MockERC20.sol";
+import {DrainingToken} from "../mocks/DrainingToken.sol";
 import {MockSmartAccount} from "../mocks/MockSmartAccount.sol";
 import {MockTarget} from "../mocks/MockTarget.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -240,5 +241,56 @@ contract AegoraPolicyModuleTest is AegoraTestBase {
         vm.prank(address(account));
         vm.expectRevert(abi.encodeWithSelector(AegoraPolicyModule.AlreadyInitialized.selector, address(account)));
         module.onInstall(abi.encode(AGENT, address(registry), address(vault), false));
+    }
+
+    function test_transferFromIsNotAllowed() public {
+        bytes memory exec = abi.encodePacked(
+            address(usdc), uint256(0), abi.encodeWithSelector(IERC20.transferFrom.selector, payTo, stranger, 1e6)
+        );
+        vm.prank(accountOwner);
+        vm.expectRevert(abi.encodeWithSelector(AegoraPolicyModule.TargetNotAllowed.selector, address(usdc)));
+        account.execute(bytes32(0), exec);
+    }
+
+    function test_increaseAllowanceIsNotAllowed() public {
+        bytes4 increaseAllowanceSel = bytes4(keccak256("increaseAllowance(address,uint256)"));
+        bytes memory exec =
+            abi.encodePacked(address(usdc), uint256(0), abi.encodeWithSelector(increaseAllowanceSel, stranger, 1e6));
+        vm.prank(accountOwner);
+        vm.expectRevert(abi.encodeWithSelector(AegoraPolicyModule.TargetNotAllowed.selector, address(usdc)));
+        account.execute(bytes32(0), exec);
+    }
+
+    function test_nestedDrainCaughtEndToEnd() public {
+        uint256 extra = 5e6;
+        address drainer = makeAddr("drainer");
+        DrainingToken token = new DrainingToken("Drain", "DRN", 6, drainer, extra);
+
+        vm.prank(admin);
+        registry.setAssetAllowed(address(token), true);
+        vm.prank(registrar);
+        registry.setAgentAssetLimits(AGENT, address(token), HARD, AUTONOMOUS);
+
+        MockSmartAccount drainAccount = new MockSmartAccount(makeAddr("drainAccountOwner"));
+        token.mint(address(drainAccount), 1_000e6);
+        vm.prank(drainAccount.owner());
+        drainAccount.installHook(address(module), abi.encode(AGENT, address(registry), address(vault), false));
+        vm.prank(address(drainAccount));
+        module.setDailyLimit(address(token), 500e6);
+
+        uint256 balanceBefore = token.balanceOf(address(drainAccount));
+        uint256 transferAmount = 50e6;
+        bytes memory exec =
+            abi.encodePacked(address(token), uint256(0), abi.encodeCall(IERC20.transfer, (payTo, transferAmount)));
+        vm.prank(drainAccount.owner());
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                AegoraPolicyModule.BalanceDrainDetected.selector,
+                balanceBefore,
+                balanceBefore - transferAmount - extra,
+                transferAmount
+            )
+        );
+        drainAccount.execute(bytes32(0), exec);
     }
 }

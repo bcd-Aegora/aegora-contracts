@@ -2,13 +2,14 @@
 pragma solidity ^0.8.28;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {IERC7579Hook} from "@openzeppelin/contracts/interfaces/draft-IERC7579.sol";
 import {IAegoraRegistry} from "../interfaces/IAegoraRegistry.sol";
 import {AegoraSpendVault} from "../AegoraSpendVault.sol";
 
 /// @notice ERC-7579 hook module. Attaches Aegora guardrails to any compliant smart account without custody
 ///         migration (spec §4.7). Enforces single-call, default-exec-type executions only.
 /// @dev Non-upgradeable. Per-account state lives in this module's storage, keyed by `msg.sender` (the account).
-contract AegoraPolicyModule {
+contract AegoraPolicyModule is IERC7579Hook {
     uint256 public constant MODULE_TYPE_HOOK = 4;
     bytes4 private constant EXECUTE_SELECTOR = bytes4(keccak256("execute(bytes32,bytes)"));
 
@@ -68,6 +69,10 @@ contract AegoraPolicyModule {
         emit ModuleInstalled(msg.sender, agentId, spendVault_);
     }
 
+    /// @notice Clears the account's module configuration on uninstall.
+    /// @dev Known limitation: `_dailyLimits` and `_dailySpent` for this account are not cleared. After reinstall
+    ///      on the same address, prior daily limit and spend counters still apply. The account must call
+    ///      `setDailyLimit` again after reinstall to reset its cap (and should account for any prior day spend).
     function onUninstall(bytes calldata) external {
         if (!_configs[msg.sender].initialized) revert NotInitialized(msg.sender);
         delete _configs[msg.sender];
