@@ -181,10 +181,6 @@ contract AegoraEscrowHookTest is ProtocolFixture {
         vault.executePayment(bytes32("bad2"), AGENT, address(usdc), payTo, ESCROW_AMOUNT, address(escrow), pastDeadline);
     }
 
-    function test_onSettledRejectsInsolventCredit() public {
-        // Skipped: onSettled is only callable by the vault; we cannot exercise Insolvent without bypassing the vault.
-    }
-
     function test_pauseBlocksRelease() public {
         _fund(bytes32("e13"));
         vm.prank(pauser);
