@@ -1,0 +1,380 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.28;
+
+import {AegoraTestBase} from "../helpers/AegoraTestBase.sol";
+import {AegoraRegistry} from "../../src/AegoraRegistry.sol";
+import {AegoraPaymentManager} from "../../src/AegoraPaymentManager.sol";
+import {IAegoraRegistry} from "../../src/interfaces/IAegoraRegistry.sol";
+import {IAegoraPaymentManager} from "../../src/interfaces/IAegoraPaymentManager.sol";
+import {MockERC20} from "../mocks/MockERC20.sol";
+
+contract AegoraPaymentManagerTest is AegoraTestBase {
+    AegoraRegistry internal registry;
+    AegoraPaymentManager internal pm;
+    MockERC20 internal usdc;
+
+    uint256 internal constant HARD = 1_000e6;
+    uint256 internal constant AUTONOMOUS = 100e6;
+    bytes32 internal constant PAY_1 = keccak256("pay:1");
+
+    function setUp() public {
+        registry = new AegoraRegistry(admin);
+        pm = new AegoraPaymentManager(admin, address(registry));
+        usdc = new MockERC20("Mock USDC", "mUSDC", 6);
+
+        vm.startPrank(admin);
+        registry.grantRole(registry.REGISTRAR_ROLE(), registrar);
+        registry.grantRole(registry.PAUSER_ROLE(), pauser);
+        pm.grantRole(pm.AUTHORIZER_ROLE(), authorizer);
+        pm.grantRole(pm.SETTLER_ROLE(), settler);
+        pm.grantRole(pm.PAUSER_ROLE(), pauser);
+        registry.setAssetAllowed(address(usdc), true);
+        vm.stopPrank();
+
+        vm.startPrank(registrar);
+        registry.registerAgent(WORKSPACE, AGENT, keccak256("meta"));
+        registry.setAgentAssetLimits(AGENT, address(usdc), HARD, AUTONOMOUS);
+        registry.registerProvider(WORKSPACE, PROVIDER, payTo, keccak256("provider"));
+        registry.anchorPolicy(AGENT, POLICY_HASH, 1, 0);
+        registry.setWorkspaceApprover(WORKSPACE, vm.addr(APPROVER_A_KEY), true);
+        registry.setWorkspaceApprover(WORKSPACE, vm.addr(APPROVER_B_KEY), true);
+        registry.setWorkspaceApprover(WORKSPACE, vm.addr(APPROVER_C_KEY), true);
+        registry.setWorkspaceApprovalThreshold(WORKSPACE, 2);
+        vm.stopPrank();
+    }
+
+    function _params(bytes32 id, uint256 amount, bool requiresApproval)
+        internal
+        view
+        returns (IAegoraPaymentManager.AuthorizationParams memory p)
+    {
+        p = IAegoraPaymentManager.AuthorizationParams({
+            paymentId: id,
+            workspaceId: WORKSPACE,
+            agentId: AGENT,
+            providerId: PROVIDER,
+            payTo: payTo,
+            asset: address(usdc),
+            amountBaseUnits: amount,
+            policyHash: POLICY_HASH,
+            policyVersion: 1,
+            requestFingerprint: keccak256("request"),
+            approvalRef: keccak256("approval-ref"),
+            hook: address(0),
+            hookDataHash: bytes32(0),
+            expiresAt: uint64(block.timestamp + 1 days),
+            requiresApproval: requiresApproval
+        });
+    }
+
+    // ------------------------------------------------------------ autonomous path
+
+    function test_authorize_autonomousPaymentNeedsNoApprovals() public {
+        bytes[] memory none = new bytes[](0);
+        vm.prank(authorizer);
+        pm.authorize(_params(PAY_1, AUTONOMOUS, false), none);
+        IAegoraPaymentManager.Authorization memory a = pm.getAuthorization(PAY_1);
+        assertEq(uint8(a.status), uint8(IAegoraPaymentManager.AuthStatus.Authorized));
+        assertEq(a.approverCount, 0);
+        assertEq(a.chainId, block.chainid);
+    }
+
+    function test_authorize_unexpectedApprovalsRevertWhenNotRequired() public {
+        IAegoraPaymentManager.AuthorizationParams memory p = _params(PAY_1, AUTONOMOUS, false);
+        bytes[] memory sigs = new bytes[](1);
+        sigs[0] = hex"00";
+        vm.prank(authorizer);
+        vm.expectRevert(AegoraPaymentManager.UnexpectedApprovals.selector);
+        pm.authorize(p, sigs);
+    }
+
+    function test_authorize_rejectsReusedPaymentId() public {
+        bytes[] memory none = new bytes[](0);
+        vm.startPrank(authorizer);
+        pm.authorize(_params(PAY_1, 1e6, false), none);
+        vm.expectRevert(abi.encodeWithSelector(AegoraPaymentManager.PaymentIdAlreadyUsed.selector, PAY_1));
+        pm.authorize(_params(PAY_1, 1e6, false), none);
+        vm.stopPrank();
+    }
+
+    function test_authorize_rejectsPayToMismatch() public {
+        IAegoraPaymentManager.AuthorizationParams memory p = _params(PAY_1, 1e6, false);
+        p.payTo = stranger;
+        bytes[] memory none = new bytes[](0);
+        vm.prank(authorizer);
+        vm.expectRevert(abi.encodeWithSelector(AegoraPaymentManager.PayToMismatch.selector, PROVIDER));
+        pm.authorize(p, none);
+    }
+
+    function test_authorize_rejectsAboveHardLimit() public {
+        IAegoraPaymentManager.AuthorizationParams memory p = _params(PAY_1, HARD + 1, true);
+        bytes[] memory none = new bytes[](0);
+        vm.prank(authorizer);
+        vm.expectRevert(abi.encodeWithSelector(AegoraPaymentManager.HardLimitExceeded.selector, HARD + 1, HARD));
+        pm.authorize(p, none);
+    }
+
+    // ------------------------------------------------------------ EIP-712 approvals
+
+    function test_authorize_aboveAutonomousWithoutApprovalsReverts() public {
+        bytes[] memory none = new bytes[](0);
+        vm.prank(authorizer);
+        vm.expectRevert(abi.encodeWithSelector(AegoraPaymentManager.ApprovalsRequired.selector, 2, 0));
+        pm.authorize(_params(PAY_1, AUTONOMOUS + 1, false), none);
+    }
+
+    function test_authorize_oneOfOneApprovalWhenThresholdIsOne() public {
+        vm.prank(registrar);
+        registry.setWorkspaceApprovalThreshold(WORKSPACE, 1);
+
+        IAegoraPaymentManager.AuthorizationParams memory p = _params(PAY_1, AUTONOMOUS + 1, false);
+        uint256[] memory keys = new uint256[](1);
+        keys[0] = APPROVER_A_KEY;
+        bytes[] memory sigs = _sortedApprovals(keys, pm.hashPaymentApproval(p));
+        vm.prank(authorizer);
+        pm.authorize(p, sigs);
+        assertEq(pm.getAuthorization(PAY_1).approverCount, 1);
+    }
+
+    function test_authorize_twoOfThreeApprovalsSucceed() public {
+        IAegoraPaymentManager.AuthorizationParams memory p = _params(PAY_1, AUTONOMOUS + 1, false);
+        uint256[] memory keys = new uint256[](2);
+        keys[0] = APPROVER_A_KEY;
+        keys[1] = APPROVER_C_KEY;
+        bytes[] memory sigs = _sortedApprovals(keys, pm.hashPaymentApproval(p));
+        vm.prank(authorizer);
+        pm.authorize(p, sigs);
+        assertEq(pm.getAuthorization(PAY_1).approverCount, 2);
+    }
+
+    function test_authorize_outOfOrderSignaturesRevert() public {
+        IAegoraPaymentManager.AuthorizationParams memory p = _params(PAY_1, AUTONOMOUS + 1, false);
+        uint256[] memory keys = new uint256[](2);
+        keys[0] = APPROVER_A_KEY;
+        keys[1] = APPROVER_B_KEY;
+        bytes[] memory sigs = _sortedApprovals(keys, pm.hashPaymentApproval(p));
+        (sigs[0], sigs[1]) = (sigs[1], sigs[0]);
+        vm.prank(authorizer);
+        vm.expectRevert();
+        pm.authorize(p, sigs);
+    }
+
+    function test_authorize_duplicateSignerReverts() public {
+        IAegoraPaymentManager.AuthorizationParams memory p = _params(PAY_1, AUTONOMOUS + 1, false);
+        uint256[] memory keys = new uint256[](2);
+        keys[0] = APPROVER_A_KEY;
+        keys[1] = APPROVER_A_KEY;
+        bytes[] memory sigs = _sortedApprovals(keys, pm.hashPaymentApproval(p));
+        vm.prank(authorizer);
+        vm.expectRevert();
+        pm.authorize(p, sigs);
+    }
+
+    function test_authorize_signatureOverDifferentAmountIsRejected() public {
+        bytes32 payControl = keccak256("pay:amount-control");
+        IAegoraPaymentManager.AuthorizationParams memory signedFor = _params(payControl, AUTONOMOUS + 1, false);
+        uint256[] memory keys = new uint256[](2);
+        keys[0] = APPROVER_A_KEY;
+        keys[1] = APPROVER_B_KEY;
+        bytes[] memory sigs = _sortedApprovals(keys, pm.hashPaymentApproval(signedFor));
+
+        vm.prank(authorizer);
+        pm.authorize(signedFor, sigs);
+        assertEq(pm.getAuthorization(payControl).approverCount, 2);
+
+        IAegoraPaymentManager.AuthorizationParams memory tampered = _params(PAY_1, AUTONOMOUS + 2, false);
+        vm.prank(authorizer);
+        vm.expectRevert();
+        pm.authorize(tampered, sigs);
+    }
+
+    function test_authorize_tamperedRequestFingerprintIsRejected() public {
+        bytes32 payControl = keccak256("pay:fp-control");
+        IAegoraPaymentManager.AuthorizationParams memory p = _params(payControl, AUTONOMOUS + 1, false);
+        uint256[] memory keys = new uint256[](2);
+        keys[0] = APPROVER_A_KEY;
+        keys[1] = APPROVER_C_KEY;
+        bytes[] memory sigs = _sortedApprovals(keys, pm.hashPaymentApproval(p));
+
+        vm.prank(authorizer);
+        pm.authorize(p, sigs);
+
+        IAegoraPaymentManager.AuthorizationParams memory tampered = _params(PAY_1, AUTONOMOUS + 1, false);
+        tampered.requestFingerprint = keccak256("other-request");
+        vm.prank(authorizer);
+        vm.expectRevert();
+        pm.authorize(tampered, sigs);
+    }
+
+    function test_authorize_tamperedHookIsRejected() public {
+        address hookAddr = makeAddr("hook");
+        vm.prank(admin);
+        registry.setHookAllowed(hookAddr, true);
+
+        bytes32 payControl = keccak256("pay:hook-control");
+        IAegoraPaymentManager.AuthorizationParams memory p = _params(payControl, AUTONOMOUS + 1, false);
+        uint256[] memory keys = new uint256[](2);
+        keys[0] = APPROVER_A_KEY;
+        keys[1] = APPROVER_C_KEY;
+        bytes[] memory sigs = _sortedApprovals(keys, pm.hashPaymentApproval(p));
+
+        vm.prank(authorizer);
+        pm.authorize(p, sigs);
+
+        IAegoraPaymentManager.AuthorizationParams memory tampered = _params(PAY_1, AUTONOMOUS + 1, false);
+        tampered.hook = hookAddr;
+        tampered.hookDataHash = keccak256("data");
+        vm.prank(authorizer);
+        vm.expectRevert();
+        pm.authorize(tampered, sigs);
+    }
+
+    function test_authorize_nonApproverSignatureReverts() public {
+        uint256 outsiderKey = 0xDEAD;
+        IAegoraPaymentManager.AuthorizationParams memory p = _params(PAY_1, AUTONOMOUS + 1, false);
+        uint256[] memory keys = new uint256[](2);
+        keys[0] = APPROVER_A_KEY;
+        keys[1] = outsiderKey;
+        bytes[] memory sigs = _sortedApprovals(keys, pm.hashPaymentApproval(p));
+        vm.prank(authorizer);
+        vm.expectRevert();
+        pm.authorize(p, sigs);
+    }
+
+    function test_authorize_expiredAtSubmissionReverts() public {
+        IAegoraPaymentManager.AuthorizationParams memory p = _params(PAY_1, AUTONOMOUS, false);
+        p.expiresAt = uint64(block.timestamp);
+        bytes[] memory none = new bytes[](0);
+        vm.prank(authorizer);
+        vm.expectRevert(abi.encodeWithSelector(AegoraPaymentManager.AlreadyExpired.selector, uint64(block.timestamp)));
+        pm.authorize(p, none);
+    }
+
+    function test_authorize_hookNotAllowedReverts() public {
+        IAegoraPaymentManager.AuthorizationParams memory p = _params(PAY_1, AUTONOMOUS, false);
+        p.hook = makeAddr("unlisted");
+        p.hookDataHash = bytes32(0);
+        bytes[] memory none = new bytes[](0);
+        vm.prank(authorizer);
+        vm.expectRevert(abi.encodeWithSelector(AegoraPaymentManager.HookNotAllowed.selector, p.hook));
+        pm.authorize(p, none);
+    }
+
+    function test_authorize_hookDataWithoutHookReverts() public {
+        IAegoraPaymentManager.AuthorizationParams memory p = _params(PAY_1, AUTONOMOUS, false);
+        p.hook = address(0);
+        p.hookDataHash = keccak256("x");
+        bytes[] memory none = new bytes[](0);
+        vm.prank(authorizer);
+        vm.expectRevert(AegoraPaymentManager.HookDataHashMismatch.selector);
+        pm.authorize(p, none);
+    }
+
+    // ------------------------------------------------------------ consume / revoke
+
+    function _authorizedAutonomous() internal {
+        bytes[] memory none = new bytes[](0);
+        vm.prank(authorizer);
+        pm.authorize(_params(PAY_1, 10e6, false), none);
+    }
+
+    function test_consume_exactMatchSucceeds() public {
+        _authorizedAutonomous();
+        vm.prank(settler);
+        pm.consume(PAY_1, AGENT, payTo, address(usdc), 10e6, address(0), bytes32(0));
+        assertEq(uint8(pm.getAuthorization(PAY_1).status), uint8(IAegoraPaymentManager.AuthStatus.Consumed));
+    }
+
+    function test_consume_replayReverts() public {
+        _authorizedAutonomous();
+        vm.startPrank(settler);
+        pm.consume(PAY_1, AGENT, payTo, address(usdc), 10e6, address(0), bytes32(0));
+        vm.expectRevert(abi.encodeWithSelector(AegoraPaymentManager.NotAuthorized.selector, PAY_1));
+        pm.consume(PAY_1, AGENT, payTo, address(usdc), 10e6, address(0), bytes32(0));
+        vm.stopPrank();
+    }
+
+    function test_consume_wrongAmountReverts() public {
+        _authorizedAutonomous();
+        vm.prank(settler);
+        vm.expectRevert(abi.encodeWithSelector(AegoraPaymentManager.BindingMismatch.selector, PAY_1));
+        pm.consume(PAY_1, AGENT, payTo, address(usdc), 10e6 + 1, address(0), bytes32(0));
+    }
+
+    function test_consume_afterRevokeReverts() public {
+        _authorizedAutonomous();
+        vm.prank(authorizer);
+        pm.revoke(PAY_1);
+        vm.prank(settler);
+        vm.expectRevert(abi.encodeWithSelector(AegoraPaymentManager.NotAuthorized.selector, PAY_1));
+        pm.consume(PAY_1, AGENT, payTo, address(usdc), 10e6, address(0), bytes32(0));
+    }
+
+    function test_revoke_strangerReverts() public {
+        _authorizedAutonomous();
+        vm.prank(stranger);
+        vm.expectRevert(AegoraPaymentManager.NoRevokeRole.selector);
+        pm.revoke(PAY_1);
+    }
+
+    function test_consume_afterAgentPausedReverts() public {
+        _authorizedAutonomous();
+        vm.prank(registrar);
+        registry.setAgentStatus(AGENT, IAegoraRegistry.EntityStatus.Paused);
+        vm.prank(settler);
+        vm.expectRevert(abi.encodeWithSelector(AegoraPaymentManager.AgentNotActive.selector, AGENT));
+        pm.consume(PAY_1, AGENT, payTo, address(usdc), 10e6, address(0), bytes32(0));
+    }
+
+    function test_consume_afterPolicyVersionBumpReverts() public {
+        _authorizedAutonomous();
+        vm.prank(registrar);
+        registry.anchorPolicy(AGENT, keccak256("policy:v2"), 2, 0);
+        vm.prank(settler);
+        vm.expectRevert(abi.encodeWithSelector(AegoraPaymentManager.PolicyMismatch.selector, AGENT));
+        pm.consume(PAY_1, AGENT, payTo, address(usdc), 10e6, address(0), bytes32(0));
+    }
+
+    function test_consume_afterExpiryReverts() public {
+        _authorizedAutonomous();
+        vm.warp(block.timestamp + 2 days);
+        vm.prank(settler);
+        vm.expectRevert(abi.encodeWithSelector(AegoraPaymentManager.AuthorizationExpired.selector, PAY_1));
+        pm.consume(PAY_1, AGENT, payTo, address(usdc), 10e6, address(0), bytes32(0));
+    }
+
+    function test_consume_afterChainIdChangeReverts() public {
+        _authorizedAutonomous();
+        vm.chainId(84532);
+        vm.prank(settler);
+        vm.expectRevert(AegoraPaymentManager.ChainMismatch.selector);
+        pm.consume(PAY_1, AGENT, payTo, address(usdc), 10e6, address(0), bytes32(0));
+    }
+
+    function test_consume_requiresSettlerRole() public {
+        _authorizedAutonomous();
+        vm.prank(stranger);
+        vm.expectRevert();
+        pm.consume(PAY_1, AGENT, payTo, address(usdc), 10e6, address(0), bytes32(0));
+    }
+
+    function test_pause_blocksConsumeButNotRevoke() public {
+        _authorizedAutonomous();
+        vm.prank(pauser);
+        pm.pause();
+        vm.prank(settler);
+        vm.expectRevert();
+        pm.consume(PAY_1, AGENT, payTo, address(usdc), 10e6, address(0), bytes32(0));
+        vm.prank(pauser);
+        pm.revoke(PAY_1);
+        assertEq(uint8(pm.getAuthorization(PAY_1).status), uint8(IAegoraPaymentManager.AuthStatus.Revoked));
+    }
+
+    function test_isReadyForSettlement_falseAfterRevoke() public {
+        _authorizedAutonomous();
+        assertTrue(pm.isReadyForSettlement(PAY_1, AGENT, payTo, address(usdc), 10e6, address(0), bytes32(0)));
+        vm.prank(authorizer);
+        pm.revoke(PAY_1);
+        assertFalse(pm.isReadyForSettlement(PAY_1, AGENT, payTo, address(usdc), 10e6, address(0), bytes32(0)));
+    }
+}
