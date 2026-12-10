@@ -75,6 +75,22 @@ contract DeploymentVerificationTest is Test {
         runner.runDeploy(deployerKey, admin, registrar, authorizer, executor, fundManager, pauser, evidence, dispute);
     }
 
+    function test_deployRefusesZeroAdmin() public {
+        vm.chainId(31337);
+        DeploymentEnvRunner runner = new DeploymentEnvRunner();
+        vm.expectRevert(abi.encodeWithSelector(DeployProtocolV2.ZeroRoleAddress.selector, "admin"));
+        runner.runDeploy(
+            deployerKey, address(0), registrar, authorizer, executor, fundManager, pauser, evidence, dispute
+        );
+    }
+
+    function test_deployRefusesZeroDisputeResolver() public {
+        vm.chainId(31337);
+        DeploymentEnvRunner runner = new DeploymentEnvRunner();
+        vm.expectRevert(abi.encodeWithSelector(DeployProtocolV2.ZeroRoleAddress.selector, "disputeResolver"));
+        runner.runDeploy(deployerKey, admin, registrar, authorizer, executor, fundManager, pauser, evidence, address(0));
+    }
+
     function test_verifyDetectsPostDeployRoleCollision() public {
         vm.chainId(31337);
         manifestPath = _runDeploy(registrar, authorizer);
@@ -89,6 +105,20 @@ contract DeploymentVerificationTest is Test {
 
         string[] memory failures = new VerifyDeployment().verify(manifestPath);
         assertGt(failures.length, 0);
+    }
+
+    function test_verifyDetectsTimelockWithoutAdminOnRegistry() public {
+        vm.chainId(31337);
+        manifestPath = _runDeploy(registrar, authorizer);
+
+        address timelock = _readAddress(manifestPath, "TimelockController");
+        address registryAddr = _readAddress(manifestPath, "AegoraRegistry");
+        vm.prank(timelock);
+        AegoraRegistry(registryAddr).renounceRole(bytes32(0), timelock);
+
+        string[] memory failures = new VerifyDeployment().verify(manifestPath);
+        assertEq(failures.length, 1);
+        assertEq(failures[0], "TimelockController lacks DEFAULT_ADMIN_ROLE on AegoraRegistry");
     }
 
     function test_manifestContainsAllRolesAndAddresses() public {

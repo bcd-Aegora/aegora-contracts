@@ -19,6 +19,9 @@ import {MockERC20} from "./mocks/MockERC20.sol";
 contract DeployProtocolV2 is Script {
     error RoleCollision();
     error UnsupportedChain(uint256 chainId);
+    /// @dev A zero role address would hand governance or an operational role to nobody (e.g. a zero admin
+    ///      becomes the timelock's only proposer and executor, and the deployer then renounces admin).
+    error ZeroRoleAddress(string role);
 
     bytes32 internal constant SALT_REGISTRY = keccak256("aegora.v2.Registry");
     bytes32 internal constant SALT_EVIDENCE = keccak256("aegora.v2.EvidenceRegistry");
@@ -49,6 +52,7 @@ contract DeployProtocolV2 is Script {
     /// @dev Used by integration tests to avoid process-global `vm.setEnv` races when `forge test` runs in parallel.
     function runWithRoles(Roles memory r, uint256 deployerKey) public returns (string memory manifestPath) {
         address deployer = vm.addr(deployerKey);
+        _assertNonZeroRoles(r);
         _assertSeparation(r);
 
         (string memory networkName, bool isLocal) = _network();
@@ -118,6 +122,17 @@ contract DeployProtocolV2 is Script {
         r.pauser = vm.envAddress("PAUSER_ADDRESS");
         r.evidenceAnchor = vm.envAddress("EVIDENCE_ANCHOR_ADDRESS");
         r.disputeResolver = vm.envAddress("DISPUTE_RESOLVER_ADDRESS");
+    }
+
+    function _assertNonZeroRoles(Roles memory r) internal pure {
+        if (r.admin == address(0)) revert ZeroRoleAddress("admin");
+        if (r.registrar == address(0)) revert ZeroRoleAddress("registrar");
+        if (r.authorizer == address(0)) revert ZeroRoleAddress("authorizer");
+        if (r.executor == address(0)) revert ZeroRoleAddress("executor");
+        if (r.fundManager == address(0)) revert ZeroRoleAddress("fundManager");
+        if (r.pauser == address(0)) revert ZeroRoleAddress("pauser");
+        if (r.evidenceAnchor == address(0)) revert ZeroRoleAddress("evidenceAnchor");
+        if (r.disputeResolver == address(0)) revert ZeroRoleAddress("disputeResolver");
     }
 
     function _assertSeparation(Roles memory r) internal pure {

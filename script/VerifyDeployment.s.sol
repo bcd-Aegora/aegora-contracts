@@ -9,6 +9,7 @@ import {AegoraEvidenceRegistry} from "../src/AegoraEvidenceRegistry.sol";
 import {AegoraPaymentManager} from "../src/AegoraPaymentManager.sol";
 import {AegoraSpendVault} from "../src/AegoraSpendVault.sol";
 import {AegoraEscrowHook} from "../src/hooks/AegoraEscrowHook.sol";
+import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
 
 /// @notice Checks live chain state against a manifest. Callable from tests and from `forge script` on-chain.
 contract VerifyDeployment is Script {
@@ -28,6 +29,7 @@ contract VerifyDeployment is Script {
         uint256 n = _verifyCode(json, failures);
         n = _verifyWiring(json, failures, n);
         n = _verifyRoles(json, failures, n);
+        n = _verifyTimelockAdmin(json, failures, n);
         n = _verifyDeployer(json, failures, n);
         n = _verifyAllowlist(json, failures, n);
         assembly ("memory-safe") {
@@ -107,6 +109,32 @@ contract VerifyDeployment is Script {
                         "operational roles share an address: indexes ", vm.toString(i), " and ", vm.toString(j)
                     );
                 }
+            }
+        }
+        return n;
+    }
+
+    /// @dev The admin hand-off must end with the TimelockController holding DEFAULT_ADMIN_ROLE on every core contract.
+    ///      Without this check a broken hand-off would pass verification while the deployer's admin is already gone.
+    function _verifyTimelockAdmin(string memory json, string[] memory failures, uint256 n)
+        internal
+        view
+        returns (uint256)
+    {
+        address timelockAddr = json.readAddress(".contracts.TimelockController");
+        address[5] memory cores = [
+            json.readAddress(".contracts.AegoraRegistry"),
+            json.readAddress(".contracts.AegoraEvidenceRegistry"),
+            json.readAddress(".contracts.AegoraPaymentManager"),
+            json.readAddress(".contracts.AegoraSpendVault"),
+            json.readAddress(".contracts.AegoraEscrowHook")
+        ];
+        string[5] memory names = [
+            "AegoraRegistry", "AegoraEvidenceRegistry", "AegoraPaymentManager", "AegoraSpendVault", "AegoraEscrowHook"
+        ];
+        for (uint256 i; i < cores.length; ++i) {
+            if (!IAccessControl(cores[i]).hasRole(bytes32(0), timelockAddr)) {
+                failures[n++] = string.concat("TimelockController lacks DEFAULT_ADMIN_ROLE on ", names[i]);
             }
         }
         return n;
