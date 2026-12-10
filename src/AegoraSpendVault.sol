@@ -122,6 +122,8 @@ contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
 
     /// @dev Effects before interactions. PaymentManager.consume is the authorization gate: if it reverts, the
     ///      whole call reverts and no balance or counter changes persist.
+    // slither-disable-next-line reentrancy-benign: `_hookSettled` is written after `consume` and `onSettled`. Safe because executePayment is nonReentrant, both callees are trusted (PaymentManager, allowlisted hook), and any revert rolls the flag back. test_refundFromDelistedSettledHookSucceeds in AegoraSpendVaultExecution.t.sol
+    // slither-disable-next-line reentrancy-benign: `_hookSettled` is written after `consume` and `onSettled`. Safe because executePayment is nonReentrant, both callees are trusted (PaymentManager, allowlisted hook), and any revert rolls the flag back. test_refundFromDelistedSettledHookSucceeds in AegoraSpendVaultExecution.t.sol
     function executePayment(
         bytes32 paymentId,
         bytes32 agentId,
