@@ -4,12 +4,12 @@ pragma solidity ^0.8.28;
 contract MockTarget {
     uint256 public counter;
 
-    function bump(uint256 by) external returns (uint256) {
+    function bump(uint256 by) external payable returns (uint256) {
         counter += by;
         return counter;
     }
 
-    function fail() external pure {
+    function fail() external payable {
         revert("MockTarget: fail");
     }
 

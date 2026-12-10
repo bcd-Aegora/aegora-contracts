@@ -49,6 +49,7 @@ contract Aegora7702ExecutorTest is AegoraTestBase {
             selector: sel,
             allowedRecipient: payTo,
             maxNativeValuePerCall: 1 ether,
+            maxCumulativeNativeValue: 10 ether,
             maxTokenAmountPerCall: 100e6,
             maxCumulativeTokenAmount: 250e6,
             validAfter: uint64(block.timestamp),
@@ -197,5 +198,75 @@ contract Aegora7702ExecutorTest is AegoraTestBase {
         vm.prank(sessionKey);
         vm.expectRevert(abi.encodeWithSelector(Aegora7702Executor.PolicyNotActive.selector, AGENT));
         account.execute(address(target), 0, abi.encodeWithSelector(MockTarget.bump.selector, 1));
+    }
+
+    function _nativeSessionConfig(uint256 perCall, uint256 cumulative)
+        internal
+        view
+        returns (Aegora7702Executor.SessionKeyConfig memory c)
+    {
+        c = _config(address(target), MockTarget.bump.selector);
+        c.maxNativeValuePerCall = perCall;
+        c.maxCumulativeNativeValue = cumulative;
+    }
+
+    function test_sessionNativeCumulativeCapAcrossCalls() public {
+        vm.deal(owner, 10 ether);
+        vm.prank(owner);
+        account.setSessionKey(sessionKey, _nativeSessionConfig(1 ether, 2 ether));
+        bytes memory data = abi.encodeWithSelector(MockTarget.bump.selector, 1);
+        vm.startPrank(sessionKey);
+        account.execute(address(target), 1 ether, data);
+        account.execute(address(target), 1 ether, data);
+        vm.expectRevert(abi.encodeWithSelector(Aegora7702Executor.CumulativeNativeExceeded.selector, 2 ether + 1));
+        account.execute(address(target), 1, data);
+        vm.stopPrank();
+    }
+
+    function test_sessionNativeCapRollsBackOnFailedCall() public {
+        vm.deal(owner, 10 ether);
+        Aegora7702Executor.SessionKeyConfig memory c = _nativeSessionConfig(1 ether, 5 ether);
+        c.selector = MockTarget.fail.selector;
+        vm.prank(owner);
+        account.setSessionKey(sessionKey, c);
+        bytes memory reason = abi.encodeWithSignature("Error(string)", "MockTarget: fail");
+        vm.prank(sessionKey);
+        vm.expectRevert(abi.encodeWithSelector(Aegora7702Executor.CallFailed.selector, reason));
+        account.execute(address(target), 1 ether, abi.encodeWithSelector(MockTarget.fail.selector));
+        assertEq(account.getSessionKey(sessionKey).cumulativeNativeSpent, 0);
+    }
+
+    function test_sessionNativeCumulativeResetsOnReconfigure() public {
+        vm.deal(owner, 10 ether);
+        vm.prank(owner);
+        account.setSessionKey(sessionKey, _nativeSessionConfig(1 ether, 2 ether));
+        bytes memory data = abi.encodeWithSelector(MockTarget.bump.selector, 1);
+        vm.startPrank(sessionKey);
+        account.execute(address(target), 1 ether, data);
+        account.execute(address(target), 1 ether, data);
+        vm.expectRevert(abi.encodeWithSelector(Aegora7702Executor.CumulativeNativeExceeded.selector, 2 ether + 1));
+        account.execute(address(target), 1, data);
+        vm.stopPrank();
+
+        vm.prank(owner);
+        account.setSessionKey(sessionKey, _nativeSessionConfig(1 ether, 2 ether));
+        assertEq(account.getSessionKey(sessionKey).cumulativeNativeSpent, 0);
+        vm.prank(sessionKey);
+        account.execute(address(target), 1 ether, data);
+    }
+
+    function test_sessionNativeCumulativeBelowPerCallRejected() public {
+        Aegora7702Executor.SessionKeyConfig memory c = _nativeSessionConfig(1 ether, 0.5 ether);
+        vm.prank(owner);
+        vm.expectRevert(Aegora7702Executor.InvalidNativeCap.selector);
+        account.setSessionKey(sessionKey, c);
+    }
+
+    function test_ownerNotCappedByCumulativeNative() public {
+        vm.deal(owner, 10 ether);
+        _installSessionKey(address(target), MockTarget.bump.selector);
+        vm.prank(owner);
+        account.execute(address(target), 5 ether, abi.encodeWithSelector(MockTarget.bump.selector, 1));
+        assertEq(target.counter(), 1);
     }
 }

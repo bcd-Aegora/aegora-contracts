@@ -23,6 +23,8 @@ contract Aegora7702Executor {
         bytes4 selector;
         address allowedRecipient;
         uint256 maxNativeValuePerCall;
+        /// @notice Total native value this session key may send across all calls until reconfigured or epoch incremented.
+        uint256 maxCumulativeNativeValue;
         uint256 maxTokenAmountPerCall;
         uint256 maxCumulativeTokenAmount;
         uint64 validAfter;
@@ -38,9 +40,12 @@ contract Aegora7702Executor {
         bytes4 selector;
         address allowedRecipient;
         uint256 maxNativeValuePerCall;
+        /// @notice Total native value this session key may send across all calls until reconfigured or epoch incremented.
+        uint256 maxCumulativeNativeValue;
         uint256 maxTokenAmountPerCall;
         uint256 maxCumulativeTokenAmount;
         uint256 cumulativeTokenSpent;
+        uint256 cumulativeNativeSpent;
         uint64 validAfter;
         uint64 validUntil;
     }
@@ -66,6 +71,8 @@ contract Aegora7702Executor {
     error TargetNotAllowed(address target);
     error SelectorNotAllowed(bytes4 selector);
     error NativeValueExceeded(uint256 value);
+    error InvalidNativeCap();
+    error CumulativeNativeExceeded(uint256 next);
     error AgentNotActive(bytes32 agentId);
     error PolicyNotActive(bytes32 agentId);
     error MalformedTokenCall();
@@ -105,6 +112,7 @@ contract Aegora7702Executor {
         bool tokenSelector = c.selector == IERC20.transfer.selector || c.selector == IERC20.approve.selector;
         if (tokenSelector && c.allowedRecipient == address(0)) revert ZeroAddress();
         if (c.validAfter >= c.validUntil || c.validUntil <= block.timestamp) revert InvalidWindow();
+        if (c.maxCumulativeNativeValue < c.maxNativeValuePerCall) revert InvalidNativeCap();
         Storage storage s = _s();
         s.sessionKeys[key] = SessionKey({
             active: true,
@@ -115,9 +123,11 @@ contract Aegora7702Executor {
             selector: c.selector,
             allowedRecipient: c.allowedRecipient,
             maxNativeValuePerCall: c.maxNativeValuePerCall,
+            maxCumulativeNativeValue: c.maxCumulativeNativeValue,
             maxTokenAmountPerCall: c.maxTokenAmountPerCall,
             maxCumulativeTokenAmount: c.maxCumulativeTokenAmount,
             cumulativeTokenSpent: 0,
+            cumulativeNativeSpent: 0,
             validAfter: c.validAfter,
             validUntil: c.validUntil
         });
@@ -173,6 +183,9 @@ contract Aegora7702Executor {
         bytes4 sel = bytes4(data[:4]);
         if (sel != k.selector) revert SelectorNotAllowed(sel);
         if (value > k.maxNativeValuePerCall) revert NativeValueExceeded(value);
+        uint256 nextNative = k.cumulativeNativeSpent + value;
+        if (nextNative > k.maxCumulativeNativeValue) revert CumulativeNativeExceeded(nextNative);
+        k.cumulativeNativeSpent = nextNative;
 
         IAegoraRegistry.AgentRecord memory a = IAegoraRegistry(k.registry).getAgent(k.agentId);
         if (a.status != IAegoraRegistry.EntityStatus.Active) revert AgentNotActive(k.agentId);
