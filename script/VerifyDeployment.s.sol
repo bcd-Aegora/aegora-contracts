@@ -41,8 +41,9 @@ contract VerifyDeployment is Script {
         address pmAddr = json.readAddress(".contracts.AegoraPaymentManager");
         address vaultAddr = json.readAddress(".contracts.AegoraSpendVault");
         address escrowAddr = json.readAddress(".contracts.AegoraEscrowHook");
+        address timelockAddr = json.readAddress(".contracts.TimelockController");
 
-        address[5] memory addrs = [registryAddr, evidenceAddr, pmAddr, vaultAddr, escrowAddr];
+        address[6] memory addrs = [registryAddr, evidenceAddr, pmAddr, vaultAddr, escrowAddr, timelockAddr];
         for (uint256 i; i < addrs.length; ++i) {
             if (addrs[i].code.length == 0) failures[n++] = string.concat("no code at ", vm.toString(addrs[i]));
         }

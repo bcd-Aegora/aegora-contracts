@@ -5,6 +5,7 @@ import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import {SignatureChecker} from "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
 import {IAegoraRegistry} from "./interfaces/IAegoraRegistry.sol";
 import {IAegoraPaymentManager} from "./interfaces/IAegoraPaymentManager.sol";
 
@@ -37,6 +38,8 @@ contract AegoraPaymentManager is AccessControl, Pausable, EIP712, IAegoraPayment
     error TooManyApprovals();
     error UnexpectedApprovals();
     error ApproverOrderInvalid(address signer);
+    error ApproverLengthMismatch();
+    error InvalidApproverSignature(address signer);
     error NotWorkspaceApprover(address signer);
     error NotAuthorized(bytes32 paymentId);
     error AuthorizationExpired(bytes32 paymentId);
@@ -97,6 +100,37 @@ contract AegoraPaymentManager is AccessControl, Pausable, EIP712, IAegoraPayment
         onlyRole(AUTHORIZER_ROLE)
         whenNotPaused
     {
+        bool mustVerify = _validateAuthorizeParams(p);
+        uint8 approverCount = 0;
+        if (mustVerify) {
+            approverCount = _verifyApprovals(p, approverSignatures);
+        } else if (approverSignatures.length != 0) {
+            revert UnexpectedApprovals();
+        }
+        _recordAuthorization(p, approverCount);
+    }
+
+    /// @notice Authorizes a payment with explicit approver addresses, supporting both EOA and ERC-1271 smart-wallet signers.
+    /// @dev Approvers must be ordered by strictly ascending address.
+    function authorizeWithApprovers(
+        AuthorizationParams calldata p,
+        address[] calldata approvers,
+        bytes[] calldata approverSignatures
+    ) external onlyRole(AUTHORIZER_ROLE) whenNotPaused {
+        if (approvers.length != approverSignatures.length) {
+            revert ApproverLengthMismatch();
+        }
+        bool mustVerify = _validateAuthorizeParams(p);
+        uint8 approverCount = 0;
+        if (mustVerify) {
+            approverCount = _verifyApprovalsWithSigners(p, approvers, approverSignatures);
+        } else if (approvers.length != 0) {
+            revert UnexpectedApprovals();
+        }
+        _recordAuthorization(p, approverCount);
+    }
+
+    function _validateAuthorizeParams(AuthorizationParams calldata p) internal view returns (bool mustVerify) {
         if (p.paymentId == bytes32(0) || p.workspaceId == bytes32(0) || p.agentId == bytes32(0)) {
             revert ZeroId();
         }
@@ -127,14 +161,10 @@ contract AegoraPaymentManager is AccessControl, Pausable, EIP712, IAegoraPayment
             revert HardLimitExceeded(p.amountBaseUnits, limit.hardLimitBaseUnits);
         }
 
-        uint8 approverCount = 0;
-        bool mustVerify = p.requiresApproval || p.amountBaseUnits > limit.autonomousLimitBaseUnits;
-        if (mustVerify) {
-            approverCount = _verifyApprovals(p, approverSignatures);
-        } else if (approverSignatures.length != 0) {
-            revert UnexpectedApprovals();
-        }
+        mustVerify = p.requiresApproval || p.amountBaseUnits > limit.autonomousLimitBaseUnits;
+    }
 
+    function _recordAuthorization(AuthorizationParams calldata p, uint8 approverCount) internal {
         _authorizations[p.paymentId] = Authorization({
             status: AuthStatus.Authorized,
             workspaceId: p.workspaceId,
@@ -216,6 +246,31 @@ contract AegoraPaymentManager is AccessControl, Pausable, EIP712, IAegoraPayment
             last = signer;
         }
         return uint8(sigs.length);
+    }
+
+    /// @dev Verifies EOA or ERC-1271 smart-wallet signatures. Approvers must be strictly ascending.
+    function _verifyApprovalsWithSigners(
+        AuthorizationParams calldata p,
+        address[] calldata approvers,
+        bytes[] calldata sigs
+    ) internal view returns (uint8) {
+        uint256 threshold = registry.getWorkspaceApprovalThreshold(p.workspaceId);
+        if (threshold == 0) revert ApprovalPolicyMissing(p.workspaceId);
+        if (approvers.length < threshold) revert ApprovalsRequired(threshold, approvers.length);
+        if (approvers.length > MAX_APPROVERS) revert TooManyApprovals();
+
+        bytes32 digest = hashPaymentApproval(p);
+        address last = address(0);
+        for (uint256 i; i < approvers.length; ++i) {
+            address signer = approvers[i];
+            if (signer <= last) revert ApproverOrderInvalid(signer);
+            if (!registry.isWorkspaceApprover(p.workspaceId, signer)) revert NotWorkspaceApprover(signer);
+            if (!SignatureChecker.isValidSignatureNow(signer, digest, sigs[i])) {
+                revert InvalidApproverSignature(signer);
+            }
+            last = signer;
+        }
+        return uint8(approvers.length);
     }
 
     // ------------------------------------------------------------ consume / revoke

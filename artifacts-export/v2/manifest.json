@@ -12,11 +12,11 @@
     },
     "AegoraPaymentManager": {
       "source": "src/AegoraPaymentManager.sol",
-      "abiSha256": "9592a0aa66acd1a14076ab3e16b5c6899af6744e3cd0f30e165bc3b0e6f8be19"
+      "abiSha256": "9fe09e63d4a22f73b6e23ab7c1dac48b89a9dc32f4f061562bd9a19d27f4e456"
     },
     "AegoraSpendVault": {
       "source": "src/AegoraSpendVault.sol",
-      "abiSha256": "0d93cf806b6d4e57f0bd0e03bcbf33d1d8dcdf52284e844842c0f93694c1deb8"
+      "abiSha256": "56df9911f30538901ad4e2622bb810b5f6d65282304288393d5a09e4c665cca0"
     },
     "AegoraEscrowHook": {
       "source": "src/hooks/AegoraEscrowHook.sol",

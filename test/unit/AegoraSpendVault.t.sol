@@ -216,4 +216,40 @@ contract AegoraSpendVaultDepositTest is AegoraTestBase {
         vm.expectRevert(AegoraSpendVault.ZeroAddress.selector);
         vault.withdraw(AGENT, address(usdc), address(0), 1);
     }
+
+    // ------------------------------------------------------------ global asset deposit cap
+
+    function test_assetDepositCap_blocksExcessAndAllowsUncapping() public {
+        vm.prank(admin);
+        vault.setAssetDepositCap(address(usdc), 100e6);
+        assertEq(vault.assetDepositCapOf(address(usdc)), 100e6);
+
+        vm.prank(funder);
+        vault.deposit(AGENT, address(usdc), 100e6);
+
+        vm.prank(funder);
+        vm.expectRevert(
+            abi.encodeWithSelector(AegoraSpendVault.AssetDepositCapExceeded.selector, address(usdc), 101e6, 100e6)
+        );
+        vault.deposit(AGENT, address(usdc), 1e6);
+
+        // Uncap (0) allows further deposits.
+        vm.prank(admin);
+        vault.setAssetDepositCap(address(usdc), 0);
+        vm.prank(funder);
+        vault.deposit(AGENT, address(usdc), 50e6);
+        assertEq(vault.balanceOf(AGENT, address(usdc)), 150e6);
+    }
+
+    function test_assetDepositCap_requiresAdminAndNonZeroAsset() public {
+        vm.prank(stranger);
+        vm.expectRevert(
+            abi.encodeWithSelector(IAccessControl.AccessControlUnauthorizedAccount.selector, stranger, bytes32(0))
+        );
+        vault.setAssetDepositCap(address(usdc), 100e6);
+
+        vm.prank(admin);
+        vm.expectRevert(AegoraSpendVault.ZeroAddress.selector);
+        vault.setAssetDepositCap(address(0), 100e6);
+    }
 }

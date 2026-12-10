@@ -3,6 +3,7 @@ pragma solidity ^0.8.28;
 
 import {Script} from "forge-std/Script.sol";
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
+import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {AegoraRegistry} from "../src/AegoraRegistry.sol";
 import {AegoraEvidenceRegistry} from "../src/AegoraEvidenceRegistry.sol";
 import {AegoraPaymentManager} from "../src/AegoraPaymentManager.sol";
@@ -26,6 +27,7 @@ contract DeployProtocolV2 is Script {
     bytes32 internal constant SALT_ESCROW_HOOK = keccak256("aegora.v2.EscrowHook");
     bytes32 internal constant SALT_7702_EXECUTOR = keccak256("aegora.v2.7702Executor");
     bytes32 internal constant SALT_POLICY_MODULE = keccak256("aegora.v2.PolicyModule");
+    bytes32 internal constant SALT_TIMELOCK = keccak256("aegora.v2.TimelockController");
 
     address internal constant BASE_SEPOLIA_USDC = 0x036CbD53842c5426634e7929541eC2318f3dCF7e;
 
@@ -62,6 +64,14 @@ contract DeployProtocolV2 is Script {
         Aegora7702Executor executorImpl = new Aegora7702Executor{salt: SALT_7702_EXECUTOR}();
         AegoraPolicyModule module = new AegoraPolicyModule{salt: SALT_POLICY_MODULE}();
 
+        address[] memory proposers = new address[](1);
+        proposers[0] = r.admin;
+        address[] memory executors = new address[](1);
+        executors[0] = r.admin;
+        uint256 minDelay = isLocal ? 0 : 2 days;
+        TimelockController timelock =
+            new TimelockController{salt: SALT_TIMELOCK}(minDelay, proposers, executors, address(0));
+
         registry.grantRole(registry.REGISTRAR_ROLE(), r.registrar);
         registry.grantRole(registry.PAUSER_ROLE(), r.pauser);
         evidence.grantRole(evidence.EVIDENCE_ANCHOR_ROLE(), r.evidenceAnchor);
@@ -86,18 +96,17 @@ contract DeployProtocolV2 is Script {
             registry.setAssetAllowed(BASE_SEPOLIA_USDC, true);
         }
 
-        if (r.admin != deployer) {
-            _handOffAdmin(address(registry), r.admin, deployer);
-            _handOffAdmin(address(evidence), r.admin, deployer);
-            _handOffAdmin(address(pm), r.admin, deployer);
-            _handOffAdmin(address(vault), r.admin, deployer);
-            _handOffAdmin(address(escrow), r.admin, deployer);
-        }
+        _handOffAdmin(address(registry), address(timelock), deployer);
+        _handOffAdmin(address(evidence), address(timelock), deployer);
+        _handOffAdmin(address(pm), address(timelock), deployer);
+        _handOffAdmin(address(vault), address(timelock), deployer);
+        _handOffAdmin(address(escrow), address(timelock), deployer);
 
         vm.stopBroadcast();
 
-        manifestPath =
-            _writeManifest(networkName, deployer, r, registry, evidence, pm, vault, escrow, executorImpl, module);
+        manifestPath = _writeManifest(
+            networkName, deployer, r, registry, evidence, pm, vault, escrow, executorImpl, module, timelock
+        );
     }
 
     function _readRoles() internal view returns (Roles memory r) {
@@ -142,7 +151,8 @@ contract DeployProtocolV2 is Script {
         AegoraSpendVault vault,
         AegoraEscrowHook escrow,
         Aegora7702Executor executorImpl,
-        AegoraPolicyModule module
+        AegoraPolicyModule module,
+        TimelockController timelock
     ) internal returns (string memory path) {
         string memory c = "contracts";
         vm.serializeAddress(c, "AegoraRegistry", address(registry));
@@ -151,12 +161,13 @@ contract DeployProtocolV2 is Script {
         vm.serializeAddress(c, "AegoraSpendVault", address(vault));
         vm.serializeAddress(c, "AegoraEscrowHook", address(escrow));
         vm.serializeAddress(c, "Aegora7702Executor", address(executorImpl));
-        string memory contractsJson = vm.serializeAddress(c, "AegoraPolicyModule", address(module));
+        vm.serializeAddress(c, "AegoraPolicyModule", address(module));
+        string memory contractsJson = vm.serializeAddress(c, "TimelockController", address(timelock));
 
         string memory regRoles = "AegoraRegistry";
         vm.serializeAddress(regRoles, "REGISTRAR_ROLE", r.registrar);
         vm.serializeAddress(regRoles, "PAUSER_ROLE", r.pauser);
-        string memory regJson = vm.serializeAddress(regRoles, "DEFAULT_ADMIN_ROLE", r.admin);
+        string memory regJson = vm.serializeAddress(regRoles, "DEFAULT_ADMIN_ROLE", address(timelock));
 
         string memory pmRoles = "AegoraPaymentManager";
         vm.serializeAddress(pmRoles, "AUTHORIZER_ROLE", r.authorizer);

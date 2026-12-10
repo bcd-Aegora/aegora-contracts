@@ -31,6 +31,7 @@ contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
     error AlreadyRevokedLocally(bytes32 agentId);
     error InsufficientBalance(bytes32 agentId, address asset, uint256 requested, uint256 available);
     error DailyLimitExceeded(bytes32 agentId, address asset, uint256 requested, uint256 remaining);
+    error AssetDepositCapExceeded(address asset, uint256 resultingBalance, uint256 cap);
     error UnexpectedHookData();
     error HookNotAllowed(address hook);
     error ZeroReceived();
@@ -39,6 +40,7 @@ contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
     event Deposited(bytes32 indexed agentId, address indexed asset, address indexed from, uint256 received);
     event Withdrawn(bytes32 indexed agentId, address indexed asset, address indexed to, uint256 amount);
     event DailyLimitSet(bytes32 indexed agentId, address indexed asset, uint256 limit);
+    event AssetDepositCapSet(address indexed asset, uint256 cap);
     event AgentRevokedLocallyEvent(bytes32 indexed agentId);
     event PaymentExecuted(
         bytes32 indexed paymentId,
@@ -56,6 +58,7 @@ contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
     mapping(bytes32 agentId => mapping(address asset => mapping(uint256 day => uint256))) private _spent;
     mapping(bytes32 agentId => bool) private _revokedAgents;
     mapping(address hook => bool) private _hookSettled;
+    mapping(address asset => uint256) private _assetDepositCaps;
 
     constructor(address admin, address registry_, address paymentManager_) {
         if (admin == address(0) || registry_ == address(0) || paymentManager_ == address(0)) revert ZeroAddress();
@@ -81,10 +84,21 @@ contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
 
         uint256 before = IERC20(asset).balanceOf(address(this));
         IERC20(asset).safeTransferFrom(msg.sender, address(this), amount);
-        uint256 received = IERC20(asset).balanceOf(address(this)) - before;
+        uint256 afterBal = IERC20(asset).balanceOf(address(this));
+        uint256 received = afterBal - before;
+
+        uint256 cap = _assetDepositCaps[asset];
+        if (cap != 0 && afterBal > cap) revert AssetDepositCapExceeded(asset, afterBal, cap);
 
         _balances[agentId][asset] += received;
         emit Deposited(agentId, asset, msg.sender, received);
+    }
+
+    /// @notice Sets a global TVL deposit cap for `asset`. `0` disables the cap.
+    function setAssetDepositCap(address asset, uint256 cap) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        if (asset == address(0)) revert ZeroAddress();
+        _assetDepositCaps[asset] = cap;
+        emit AssetDepositCapSet(asset, cap);
     }
 
     function setDailyLimit(bytes32 agentId, address asset, uint256 limit) external onlyRole(FUND_MANAGER_ROLE) {
@@ -224,5 +238,9 @@ contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
 
     function hasSettledViaHook(address hook) external view returns (bool) {
         return _hookSettled[hook];
+    }
+
+    function assetDepositCapOf(address asset) external view returns (uint256) {
+        return _assetDepositCaps[asset];
     }
 }

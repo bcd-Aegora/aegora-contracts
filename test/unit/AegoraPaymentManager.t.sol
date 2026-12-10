@@ -10,6 +10,7 @@ import {MockERC20} from "../../script/mocks/MockERC20.sol";
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import {MockERC1271Wallet} from "../mocks/MockERC1271Wallet.sol";
 
 contract AegoraPaymentManagerTest is AegoraTestBase {
     AegoraRegistry internal registry;
@@ -467,5 +468,77 @@ contract AegoraPaymentManagerTest is AegoraTestBase {
         vm.prank(authorizer);
         pm.revoke(PAY_1);
         assertFalse(pm.isReadyForSettlement(PAY_1, AGENT, payTo, address(usdc), 10e6, address(0), bytes32(0)));
+    }
+
+    // ------------------------------------------------------------ ERC-1271 smart-wallet approvals
+
+    function test_authorizeWithApprovers_erc1271AndEoaMixedSucceeds() public {
+        address approverA = vm.addr(APPROVER_A_KEY);
+        address approverB = vm.addr(APPROVER_B_KEY);
+        MockERC1271Wallet smartApprover = new MockERC1271Wallet(approverA);
+        vm.prank(registrar);
+        registry.setWorkspaceApprover(WORKSPACE, address(smartApprover), true);
+
+        IAegoraPaymentManager.AuthorizationParams memory p = _params(PAY_1, 300e6, true);
+        bytes32 digest = pm.hashPaymentApproval(p);
+        (uint8 v1, bytes32 r1, bytes32 s1) = vm.sign(APPROVER_A_KEY, digest);
+        bytes memory smartSig = abi.encodePacked(r1, s1, v1);
+        (uint8 v2, bytes32 r2, bytes32 s2) = vm.sign(APPROVER_B_KEY, digest);
+        bytes memory eoaSig = abi.encodePacked(r2, s2, v2);
+
+        address[] memory signers = new address[](2);
+        bytes[] memory sigs = new bytes[](2);
+        if (address(smartApprover) < approverB) {
+            signers[0] = address(smartApprover);
+            sigs[0] = smartSig;
+            signers[1] = approverB;
+            sigs[1] = eoaSig;
+        } else {
+            signers[0] = approverB;
+            sigs[0] = eoaSig;
+            signers[1] = address(smartApprover);
+            sigs[1] = smartSig;
+        }
+
+        vm.prank(authorizer);
+        pm.authorizeWithApprovers(p, signers, sigs);
+        assertEq(pm.getAuthorization(PAY_1).approverCount, 2);
+    }
+
+    function test_authorizeWithApprovers_invalidErc1271SignatureReverts() public {
+        address approverA = vm.addr(APPROVER_A_KEY);
+        MockERC1271Wallet smartApprover = new MockERC1271Wallet(approverA);
+        vm.startPrank(registrar);
+        registry.setWorkspaceApprover(WORKSPACE, address(smartApprover), true);
+        registry.setWorkspaceApprovalThreshold(WORKSPACE, 1);
+        vm.stopPrank();
+
+        IAegoraPaymentManager.AuthorizationParams memory p = _params(PAY_1, 300e6, true);
+        bytes32 digest = pm.hashPaymentApproval(p);
+        // Signed by APPROVER_B_KEY, not smartApprover's owner (approverA).
+        (uint8 v2, bytes32 r2, bytes32 s2) = vm.sign(APPROVER_B_KEY, digest);
+        bytes memory badSig = abi.encodePacked(r2, s2, v2);
+
+        address[] memory signers = new address[](1);
+        bytes[] memory sigs = new bytes[](1);
+        signers[0] = address(smartApprover);
+        sigs[0] = badSig;
+
+        vm.prank(authorizer);
+        vm.expectRevert(
+            abi.encodeWithSelector(AegoraPaymentManager.InvalidApproverSignature.selector, address(smartApprover))
+        );
+        pm.authorizeWithApprovers(p, signers, sigs);
+    }
+
+    function test_authorizeWithApprovers_lengthMismatchReverts() public {
+        IAegoraPaymentManager.AuthorizationParams memory p = _params(PAY_1, 300e6, true);
+        address[] memory signers = new address[](1);
+        bytes[] memory sigs = new bytes[](0);
+        signers[0] = vm.addr(APPROVER_A_KEY);
+
+        vm.prank(authorizer);
+        vm.expectRevert(AegoraPaymentManager.ApproverLengthMismatch.selector);
+        pm.authorizeWithApprovers(p, signers, sigs);
     }
 }

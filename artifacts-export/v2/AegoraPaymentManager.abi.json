@@ -190,6 +190,106 @@
   },
   {
     "type": "function",
+    "name": "authorizeWithApprovers",
+    "inputs": [
+      {
+        "name": "p",
+        "type": "tuple",
+        "internalType": "struct IAegoraPaymentManager.AuthorizationParams",
+        "components": [
+          {
+            "name": "paymentId",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "workspaceId",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "agentId",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "providerId",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "payTo",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "asset",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "amountBaseUnits",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "policyHash",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "policyVersion",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "requestFingerprint",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "approvalRef",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "hook",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "hookDataHash",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "expiresAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "requiresApproval",
+            "type": "bool",
+            "internalType": "bool"
+          }
+        ]
+      },
+      {
+        "name": "approvers",
+        "type": "address[]",
+        "internalType": "address[]"
+      },
+      {
+        "name": "approverSignatures",
+        "type": "bytes[]",
+        "internalType": "bytes[]"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "checkLive",
     "inputs": [
       {
@@ -1078,6 +1178,11 @@
   },
   {
     "type": "error",
+    "name": "ApproverLengthMismatch",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "ApproverOrderInvalid",
     "inputs": [
       {
@@ -1189,6 +1294,17 @@
     "inputs": [
       {
         "name": "hook",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "InvalidApproverSignature",
+    "inputs": [
+      {
+        "name": "signer",
         "type": "address",
         "internalType": "address"
       }
