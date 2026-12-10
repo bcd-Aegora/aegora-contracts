@@ -5,6 +5,8 @@ import {AegoraTestBase} from "../helpers/AegoraTestBase.sol";
 import {AegoraRegistry} from "../../src/AegoraRegistry.sol";
 import {IAegoraRegistry} from "../../src/interfaces/IAegoraRegistry.sol";
 import {MockERC20} from "../mocks/MockERC20.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
+import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
 
 contract AegoraRegistryAgentsTest is AegoraTestBase {
     AegoraRegistry internal registry;
@@ -43,8 +45,11 @@ contract AegoraRegistryAgentsTest is AegoraTestBase {
     }
 
     function test_registerAgent_revertsWithoutRegistrarRole() public {
+        bytes32 registrarRole = registry.REGISTRAR_ROLE();
         vm.prank(stranger);
-        vm.expectRevert();
+        vm.expectRevert(
+            abi.encodeWithSelector(IAccessControl.AccessControlUnauthorizedAccount.selector, stranger, registrarRole)
+        );
         registry.registerAgent(WORKSPACE, AGENT, keccak256("meta"));
     }
 
@@ -81,7 +86,7 @@ contract AegoraRegistryAgentsTest is AegoraTestBase {
         registry.pause();
 
         vm.prank(registrar);
-        vm.expectRevert();
+        vm.expectRevert(abi.encodeWithSelector(Pausable.EnforcedPause.selector));
         registry.setAgentAssetLimits(AGENT, address(usdc), 10, 1);
 
         vm.prank(registrar);
@@ -96,8 +101,11 @@ contract AegoraRegistryAgentsTest is AegoraTestBase {
     }
 
     function test_allowlists_areAdminOnly() public {
+        bytes32 adminRole = registry.DEFAULT_ADMIN_ROLE();
         vm.prank(stranger);
-        vm.expectRevert();
+        vm.expectRevert(
+            abi.encodeWithSelector(IAccessControl.AccessControlUnauthorizedAccount.selector, stranger, adminRole)
+        );
         registry.setHookAllowed(makeAddr("hook"), true);
     }
 }

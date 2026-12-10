@@ -7,6 +7,9 @@ import {AegoraPaymentManager} from "../../src/AegoraPaymentManager.sol";
 import {IAegoraRegistry} from "../../src/interfaces/IAegoraRegistry.sol";
 import {IAegoraPaymentManager} from "../../src/interfaces/IAegoraPaymentManager.sol";
 import {MockERC20} from "../mocks/MockERC20.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
+import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
+import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 
 contract AegoraPaymentManagerTest is AegoraTestBase {
     AegoraRegistry internal registry;
@@ -181,8 +184,7 @@ contract AegoraPaymentManagerTest is AegoraTestBase {
         sigs[0] = hex"00";
         sigs[1] = new bytes(65);
         vm.prank(authorizer);
-        // Revert is from OpenZeppelin ECDSA.recover, not from approval-policy errors.
-        vm.expectRevert();
+        vm.expectRevert(abi.encodeWithSelector(ECDSA.ECDSAInvalidSignatureLength.selector, uint256(1)));
         pm.authorize(p, sigs);
     }
 
@@ -193,7 +195,9 @@ contract AegoraPaymentManagerTest is AegoraTestBase {
         keys[1] = APPROVER_A_KEY;
         bytes[] memory sigs = _sortedApprovals(keys, pm.hashPaymentApproval(p));
         vm.prank(authorizer);
-        vm.expectRevert();
+        vm.expectRevert(
+            abi.encodeWithSelector(AegoraPaymentManager.ApproverOrderInvalid.selector, vm.addr(APPROVER_A_KEY))
+        );
         pm.authorize(p, sigs);
     }
 
@@ -210,8 +214,9 @@ contract AegoraPaymentManagerTest is AegoraTestBase {
         assertEq(pm.getAuthorization(payControl).approverCount, 2);
 
         IAegoraPaymentManager.AuthorizationParams memory tampered = _params(PAY_1, AUTONOMOUS + 2, false);
+        address invalidSigner = ECDSA.recover(pm.hashPaymentApproval(tampered), sigs[0]);
         vm.prank(authorizer);
-        vm.expectRevert();
+        vm.expectRevert(abi.encodeWithSelector(AegoraPaymentManager.NotWorkspaceApprover.selector, invalidSigner));
         pm.authorize(tampered, sigs);
     }
 
@@ -228,8 +233,9 @@ contract AegoraPaymentManagerTest is AegoraTestBase {
 
         IAegoraPaymentManager.AuthorizationParams memory tampered = _params(PAY_1, AUTONOMOUS + 1, false);
         tampered.requestFingerprint = keccak256("other-request");
+        address invalidSigner = ECDSA.recover(pm.hashPaymentApproval(tampered), sigs[0]);
         vm.prank(authorizer);
-        vm.expectRevert();
+        vm.expectRevert(abi.encodeWithSelector(AegoraPaymentManager.NotWorkspaceApprover.selector, invalidSigner));
         pm.authorize(tampered, sigs);
     }
 
@@ -251,8 +257,9 @@ contract AegoraPaymentManagerTest is AegoraTestBase {
         IAegoraPaymentManager.AuthorizationParams memory tampered = _params(PAY_1, AUTONOMOUS + 1, false);
         tampered.hook = hookAddr;
         tampered.hookDataHash = keccak256("data");
+        address invalidSigner = ECDSA.recover(pm.hashPaymentApproval(tampered), sigs[0]);
         vm.prank(authorizer);
-        vm.expectRevert();
+        vm.expectRevert(abi.encodeWithSelector(AegoraPaymentManager.NotWorkspaceApprover.selector, invalidSigner));
         pm.authorize(tampered, sigs);
     }
 
@@ -264,8 +271,19 @@ contract AegoraPaymentManagerTest is AegoraTestBase {
         keys[1] = outsiderKey;
         bytes[] memory sigs = _sortedApprovals(keys, pm.hashPaymentApproval(p));
         vm.prank(authorizer);
-        vm.expectRevert();
+        vm.expectRevert(
+            abi.encodeWithSelector(AegoraPaymentManager.NotWorkspaceApprover.selector, vm.addr(outsiderKey))
+        );
         pm.authorize(p, sigs);
+    }
+
+    function test_authorize_blockedWhenPaused() public {
+        bytes[] memory none = new bytes[](0);
+        vm.prank(pauser);
+        pm.pause();
+        vm.prank(authorizer);
+        vm.expectRevert(abi.encodeWithSelector(Pausable.EnforcedPause.selector));
+        pm.authorize(_params(PAY_1, AUTONOMOUS, false), none);
     }
 
     function test_authorize_expiredAtSubmissionReverts() public {
@@ -423,8 +441,11 @@ contract AegoraPaymentManagerTest is AegoraTestBase {
 
     function test_consume_requiresSettlerRole() public {
         _authorizedAutonomous();
+        bytes32 settlerRole = pm.SETTLER_ROLE();
         vm.prank(stranger);
-        vm.expectRevert();
+        vm.expectRevert(
+            abi.encodeWithSelector(IAccessControl.AccessControlUnauthorizedAccount.selector, stranger, settlerRole)
+        );
         pm.consume(PAY_1, AGENT, payTo, address(usdc), 10e6, address(0), bytes32(0));
     }
 
@@ -433,7 +454,7 @@ contract AegoraPaymentManagerTest is AegoraTestBase {
         vm.prank(pauser);
         pm.pause();
         vm.prank(settler);
-        vm.expectRevert();
+        vm.expectRevert(abi.encodeWithSelector(Pausable.EnforcedPause.selector));
         pm.consume(PAY_1, AGENT, payTo, address(usdc), 10e6, address(0), bytes32(0));
         vm.prank(pauser);
         pm.revoke(PAY_1);

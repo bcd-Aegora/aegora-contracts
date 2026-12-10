@@ -3,6 +3,8 @@ pragma solidity ^0.8.28;
 
 import {AegoraTestBase} from "../helpers/AegoraTestBase.sol";
 import {AegoraEvidenceRegistry} from "../../src/AegoraEvidenceRegistry.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
+import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
 
 contract AegoraEvidenceRegistryTest is AegoraTestBase {
     AegoraEvidenceRegistry internal evidence;
@@ -42,8 +44,11 @@ contract AegoraEvidenceRegistryTest is AegoraTestBase {
     }
 
     function test_anchorReceipt_requiresRole() public {
+        bytes32 anchorRole = evidence.EVIDENCE_ANCHOR_ROLE();
         vm.prank(stranger);
-        vm.expectRevert();
+        vm.expectRevert(
+            abi.encodeWithSelector(IAccessControl.AccessControlUnauthorizedAccount.selector, stranger, anchorRole)
+        );
         evidence.anchorReceipt(PAY_1, RCPT_1);
     }
 
@@ -104,7 +109,18 @@ contract AegoraEvidenceRegistryTest is AegoraTestBase {
         vm.prank(pauser);
         evidence.pause();
         vm.prank(evidenceAnchor);
-        vm.expectRevert();
+        vm.expectRevert(abi.encodeWithSelector(Pausable.EnforcedPause.selector));
         evidence.anchorReceipt(PAY_1, RCPT_1);
+    }
+
+    function test_pause_blocksBatchAnchoring() public {
+        bytes32 leaf1 = evidence.computeReceiptLeaf(PAY_1, RCPT_1);
+        bytes32 leaf2 = evidence.computeReceiptLeaf(PAY_2, RCPT_2);
+        bytes32 root = _pairHash(leaf1, leaf2);
+        vm.prank(pauser);
+        evidence.pause();
+        vm.prank(evidenceAnchor);
+        vm.expectRevert(abi.encodeWithSelector(Pausable.EnforcedPause.selector));
+        evidence.anchorReceiptBatch(BATCH, WORKSPACE, root, 2, keccak256("manifest"));
     }
 }

@@ -8,6 +8,8 @@ import {AegoraSpendVault} from "../../src/AegoraSpendVault.sol";
 import {IAegoraRegistry} from "../../src/interfaces/IAegoraRegistry.sol";
 import {MockERC20} from "../mocks/MockERC20.sol";
 import {FeeOnTransferToken} from "../mocks/FeeOnTransferToken.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
+import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
 
 contract AegoraSpendVaultDepositTest is AegoraTestBase {
     bytes32 internal constant OTHER_AGENT_LOCAL = keccak256("agent:other");
@@ -86,7 +88,7 @@ contract AegoraSpendVaultDepositTest is AegoraTestBase {
         vm.prank(pauser);
         vault.pause();
         vm.prank(funder);
-        vm.expectRevert();
+        vm.expectRevert(abi.encodeWithSelector(Pausable.EnforcedPause.selector));
         vault.deposit(AGENT, address(usdc), 1);
     }
 
@@ -110,8 +112,11 @@ contract AegoraSpendVaultDepositTest is AegoraTestBase {
     }
 
     function test_setDailyLimit_isFundManagerOnly() public {
+        bytes32 fundManagerRole = vault.FUND_MANAGER_ROLE();
         vm.prank(stranger);
-        vm.expectRevert();
+        vm.expectRevert(
+            abi.encodeWithSelector(IAccessControl.AccessControlUnauthorizedAccount.selector, stranger, fundManagerRole)
+        );
         vault.setDailyLimit(AGENT, address(usdc), 100e6);
 
         vm.prank(fundManager);
@@ -140,8 +145,11 @@ contract AegoraSpendVaultDepositTest is AegoraTestBase {
     function test_withdraw_isFundManagerOnly() public {
         vm.prank(funder);
         vault.deposit(AGENT, address(usdc), 10e6);
+        bytes32 fundManagerRole = vault.FUND_MANAGER_ROLE();
         vm.prank(stranger);
-        vm.expectRevert();
+        vm.expectRevert(
+            abi.encodeWithSelector(IAccessControl.AccessControlUnauthorizedAccount.selector, stranger, fundManagerRole)
+        );
         vault.withdraw(AGENT, address(usdc), payTo, 1);
     }
 
@@ -177,5 +185,35 @@ contract AegoraSpendVaultDepositTest is AegoraTestBase {
         vm.prank(funder);
         vm.expectRevert(abi.encodeWithSelector(AegoraSpendVault.AgentRevokedLocally.selector, AGENT));
         vault.deposit(AGENT, address(usdc), 1);
+    }
+
+    function test_depositFromRegistryRevokedAgentReverts() public {
+        vm.prank(registrar);
+        registry.setAgentStatus(AGENT, IAegoraRegistry.EntityStatus.Revoked);
+        vm.prank(funder);
+        vm.expectRevert(abi.encodeWithSelector(AegoraSpendVault.AgentRevokedInRegistry.selector, AGENT));
+        vault.deposit(AGENT, address(usdc), 1);
+    }
+
+    function test_withdrawCrossAgentIsolated() public {
+        vm.prank(funder);
+        vault.deposit(AGENT, address(usdc), 500e6);
+        uint256 balanceBefore = vault.balanceOf(AGENT, address(usdc));
+        vm.prank(fundManager);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                AegoraSpendVault.InsufficientBalance.selector, OTHER_AGENT_LOCAL, address(usdc), 1, 0
+            )
+        );
+        vault.withdraw(OTHER_AGENT_LOCAL, address(usdc), payTo, 1);
+        assertEq(vault.balanceOf(AGENT, address(usdc)), balanceBefore);
+    }
+
+    function test_withdrawToZeroAddressReverts() public {
+        vm.prank(funder);
+        vault.deposit(AGENT, address(usdc), 10e6);
+        vm.prank(fundManager);
+        vm.expectRevert(AegoraSpendVault.ZeroAddress.selector);
+        vault.withdraw(AGENT, address(usdc), address(0), 1);
     }
 }
