@@ -20,7 +20,7 @@ Transaction hashes are **not** stored in the manifest; they live under Foundry�
 | `networkName` | `string` | `anvil` or `baseSepolia`. |
 | `deployer` | `address` | Broadcast sender at deploy time. |
 | `deployedAt` | `uint` | `block.timestamp` when the manifest was written. |
-| `contracts` | `object` | Addresses: `AegoraRegistry`, `AegoraEvidenceRegistry`, `AegoraPaymentManager`, `AegoraSpendVault`, `AegoraEscrowHook`, `Aegora7702Executor`, `AegoraPolicyModule`. |
+| `contracts` | `object` | Addresses: `AegoraRegistry`, `AegoraEvidenceRegistry`, `AegoraPaymentManager`, `AegoraSpendVault`, `AegoraEscrowHook`, `Aegora7702Executor`, `AegoraPolicyModule`, `TimelockController` (holds `DEFAULT_ADMIN_ROLE`). |
 | `roles` | `object` | Per-contract role holders (e.g. `AegoraPaymentManager.SETTLER_ROLE` must equal `AegoraSpendVault`). |
 
 Example shape (addresses illustrative):
@@ -39,7 +39,8 @@ Example shape (addresses illustrative):
     "AegoraSpendVault": "0x…",
     "AegoraEscrowHook": "0x…",
     "Aegora7702Executor": "0x…",
-    "AegoraPolicyModule": "0x…"
+    "AegoraPolicyModule": "0x…",
+    "TimelockController": "0x…"
   },
   "roles": {
     "AegoraRegistry": {

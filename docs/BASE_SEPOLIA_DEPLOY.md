@@ -49,8 +49,8 @@ Per spec §3, each operational role uses a **distinct address**. The **deployer*
 
 | Role | Environment variable | Intended holder |
 | --- | --- | --- |
-| Deployer (broadcast only) | Shell: `DEPLOYER_PRIVATE_KEY` (see below) | Fresh EOA; should not retain `DEFAULT_ADMIN_ROLE` after hand-off if `ADMIN_ADDRESS` ≠ deployer |
-| `DEFAULT_ADMIN_ROLE` | `ADMIN_ADDRESS` | Governance multisig / timelock |
+| Deployer (broadcast only) | Shell: `DEPLOYER_PRIVATE_KEY` (see below) | Fresh EOA; holds no admin role after the deploy hands `DEFAULT_ADMIN_ROLE` to the timelock |
+| `DEFAULT_ADMIN_ROLE` | `TimelockController` deployed by the script (not `ADMIN_ADDRESS`) | Timelock; `ADMIN_ADDRESS` is its proposer and executor; `minDelay` is 2 days on Base Sepolia |
 | `REGISTRAR_ROLE` | `REGISTRAR_ADDRESS` | Chain-sync worker |
 | `AUTHORIZER_ROLE` | `AUTHORIZER_ADDRESS` | Payment authorizer |
 | `EXECUTOR_ROLE` | `EXECUTOR_ROLE` on vault | `EXECUTOR_ADDRESS` — settlement signer |
@@ -88,7 +88,7 @@ Confirm names against `script/DeployProtocolV2.s.sol` (`_readRoles` and `vm.envU
 
 | Variable | Required for | Notes |
 | --- | --- | --- |
-| `ADMIN_ADDRESS` | Deploy | `DEFAULT_ADMIN_ROLE` target |
+| `ADMIN_ADDRESS` | Deploy | Timelock proposer and executor; the timelock, not this address, holds `DEFAULT_ADMIN_ROLE` |
 | `REGISTRAR_ADDRESS` | Deploy | |
 | `AUTHORIZER_ADDRESS` | Deploy | |
 | `EXECUTOR_ADDRESS` | Deploy | |

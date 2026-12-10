@@ -4,7 +4,7 @@ Authoritative product spec: [`../aegora-docs/specs/2026-12-09-onchain-protocol-v
 Decision record: [`../aegora-docs/adr/0014-onchain-protocol-v2.md`](../aegora-docs/adr/0014-onchain-protocol-v2.md).  
 Implementation plan (resolved gaps): [`../aegora-docs/plans/2026-12-09-onchain-protocol-v2.md`](../aegora-docs/plans/2026-12-09-onchain-protocol-v2.md).
 
-Seven non-upgradeable runtime contracts deploy with deterministic CREATE2 salts (`keccak256("aegora.v2.<Name>")`) through the canonical deployer. No circular dependencies: governance contracts hold state only; `AegoraSpendVault` is the sole `SETTLER_ROLE` holder and the only contract that consumes `PaymentManager` authorizations during settlement.
+Seven non-upgradeable runtime contracts (plus an OpenZeppelin `TimelockController` that holds `DEFAULT_ADMIN_ROLE`) deploy with deterministic CREATE2 salts (`keccak256("aegora.v2.<Name>")`) through the canonical deployer. No circular dependencies: governance contracts hold state only; `AegoraSpendVault` is the sole `SETTLER_ROLE` holder and the only contract that consumes `PaymentManager` authorizations during settlement.
 
 ## Dependency graph (spec §3)
 
@@ -40,7 +40,7 @@ Seven non-upgradeable runtime contracts deploy with deterministic CREATE2 salts 
 
 | Role | Owning contract(s) | Intended holder | Explicit prohibition |
 | --- | --- | --- | --- |
-| `DEFAULT_ADMIN_ROLE` | All RBAC contracts | Governance multisig / timelock (deployer only during local setup) | Never in backend runtime `.env`. |
+| `DEFAULT_ADMIN_ROLE` | All RBAC contracts | `TimelockController` deployed by the script; its proposer and executor are `ADMIN_ADDRESS` (governance multisig). The deployer holds no admin role after hand-off. | Never in backend runtime `.env`. |
 | `REGISTRAR_ROLE` | `AegoraRegistry` | Chain-sync worker | Must not share an address with `AUTHORIZER_ROLE`, `EXECUTOR_ROLE`, `FUND_MANAGER_ROLE`, or `PAUSER_ROLE`. |
 | `AUTHORIZER_ROLE` | `AegoraPaymentManager` | Payment authorizer key | Cannot edit registry limits or reactivate paused agents. |
 | `SETTLER_ROLE` | `AegoraPaymentManager` | `AegoraSpendVault` only | Never an EOA or other contract in verified manifests. |
