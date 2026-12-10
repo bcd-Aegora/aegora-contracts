@@ -153,7 +153,7 @@ contract AegoraPolicyModule is IERC7579Hook {
     }
 
     /// @dev Detects nested reentrant drains: the account's balance may fall by at most `maxDelta`.
-    function postCheck(bytes calldata hookData) external {
+    function postCheck(bytes calldata hookData) external view {
         if (hookData.length == 0) return;
         (bool check, address token, uint256 balanceBefore, uint256 maxDelta) =
             abi.decode(hookData, (bool, address, uint256, uint256));

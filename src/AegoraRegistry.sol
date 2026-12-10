@@ -196,6 +196,7 @@ contract AegoraRegistry is AccessControl, Pausable, IAegoraRegistry {
         PolicyAnchor storage p = _policies[agentId];
         if (_policies[agentId].revoked) revert PolicyIsRevoked(agentId);
         if (version <= p.version) revert PolicyVersionNotIncreasing(p.version, version);
+        // Policy expiry windows are hours-to-days; ±seconds of validator timestamp skew does not change pass/fail.
         if (expiresAt != 0 && expiresAt <= block.timestamp) revert InvalidPolicyExpiry(expiresAt);
         _policies[agentId] = PolicyAnchor({
             workspaceId: a.workspaceId,
@@ -212,6 +213,7 @@ contract AegoraRegistry is AccessControl, Pausable, IAegoraRegistry {
         PolicyAnchor storage p = _policies[agentId];
         if (!p.exists) revert UnknownPolicy(agentId);
         if (p.revoked) revert PolicyIsRevoked(agentId);
+        // Policy expiry windows are hours-to-days; ±seconds of validator timestamp skew does not change pass/fail.
         if (expiresAt != 0 && expiresAt <= block.timestamp) revert InvalidPolicyExpiry(expiresAt);
         p.expiresAt = expiresAt;
         emit PolicyExpiryChanged(agentId, expiresAt);
@@ -279,6 +281,7 @@ contract AegoraRegistry is AccessControl, Pausable, IAegoraRegistry {
     function isPolicyActive(bytes32 agentId) external view returns (bool) {
         PolicyAnchor storage p = _policies[agentId];
         if (!p.exists || p.revoked) return false;
+        // Policy expiry windows are hours-to-days; ±seconds of validator timestamp skew does not change pass/fail.
         return p.expiresAt == 0 || block.timestamp <= p.expiresAt;
     }
 

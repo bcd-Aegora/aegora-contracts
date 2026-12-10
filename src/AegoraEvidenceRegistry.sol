@@ -102,6 +102,12 @@ contract AegoraEvidenceRegistry is AccessControl, Pausable {
         return keccak256(bytes.concat(keccak256(abi.encode(paymentId, receiptHash))));
     }
 
+    /// @notice Returns whether `proof` shows that the double-hashed leaf for (`paymentId`, `receiptHash`) is in the
+    ///         anchored Merkle root for `batchId`.
+    /// @dev The anchored `leafCount` on the batch is metadata for off-chain manifest reconciliation only; this
+    ///      function does not read or compare `leafCount` to the proof. A successful verification binds the leaf to
+    ///      `merkleRoot` via `proof`, not to any claimed tree size—callers must not treat a `true` result as proof of
+    ///      how many receipts were in the batch.
     function verifyReceiptProof(bytes32 batchId, bytes32 paymentId, bytes32 receiptHash, bytes32[] calldata proof)
         external
         view

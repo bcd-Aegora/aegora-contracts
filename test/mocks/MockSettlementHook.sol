@@ -29,6 +29,7 @@ contract MockSettlementHook is IAegoraSettlementHook {
         calls.push(Call(paymentId, workspaceId, agentId, payTo, asset, amount, hookData));
     }
 
+    /// @notice Test-only instrumentation: number of `onSettled` calls recorded. Not part of production hook APIs.
     function callCount() external view returns (uint256) {
         return calls.length;
     }
