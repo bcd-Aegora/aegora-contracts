@@ -6,7 +6,7 @@ import {AegoraRegistry} from "../../src/AegoraRegistry.sol";
 import {AegoraPaymentManager} from "../../src/AegoraPaymentManager.sol";
 import {AegoraSpendVault} from "../../src/AegoraSpendVault.sol";
 import {IAegoraRegistry} from "../../src/interfaces/IAegoraRegistry.sol";
-import {MockERC20} from "../mocks/MockERC20.sol";
+import {MockERC20} from "../../script/mocks/MockERC20.sol";
 import {FeeOnTransferToken} from "../mocks/FeeOnTransferToken.sol";
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";

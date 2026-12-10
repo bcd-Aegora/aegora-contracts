@@ -5,7 +5,7 @@ import {AegoraTestBase} from "../helpers/AegoraTestBase.sol";
 import {AegoraRegistry} from "../../src/AegoraRegistry.sol";
 import {IAegoraRegistry} from "../../src/interfaces/IAegoraRegistry.sol";
 import {Aegora7702Executor} from "../../src/accounts/Aegora7702Executor.sol";
-import {MockERC20} from "../mocks/MockERC20.sol";
+import {MockERC20} from "../../script/mocks/MockERC20.sol";
 import {MockTarget} from "../mocks/MockTarget.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 

@@ -2,7 +2,7 @@
 pragma solidity ^0.8.28;
 
 import {Test} from "forge-std/Test.sol";
-import {MockERC20} from "../mocks/MockERC20.sol";
+import {MockERC20} from "../../script/mocks/MockERC20.sol";
 import {FeeOnTransferToken} from "../mocks/FeeOnTransferToken.sol";
 
 contract MockTokensTest is Test {

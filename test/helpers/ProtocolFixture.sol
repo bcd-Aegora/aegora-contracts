@@ -9,7 +9,7 @@ import {AegoraSpendVault} from "../../src/AegoraSpendVault.sol";
 import {AegoraEscrowHook} from "../../src/hooks/AegoraEscrowHook.sol";
 import {IAegoraRegistry} from "../../src/interfaces/IAegoraRegistry.sol";
 import {IAegoraPaymentManager} from "../../src/interfaces/IAegoraPaymentManager.sol";
-import {MockERC20} from "../mocks/MockERC20.sol";
+import {MockERC20} from "../../script/mocks/MockERC20.sol";
 
 /// @dev Deploys and wires the core protocol. Later tasks extend this with escrow, executor and module.
 abstract contract ProtocolFixture is AegoraTestBase {

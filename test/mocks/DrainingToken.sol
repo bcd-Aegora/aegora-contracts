@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
-import {MockERC20} from "./MockERC20.sol";
+import {MockERC20} from "../../script/mocks/MockERC20.sol";
 
 /// @dev ERC-20 that moves an additional `extra` from the sender to `drainer` on every `transfer`.
 contract DrainingToken is MockERC20 {

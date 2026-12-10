@@ -10,7 +10,7 @@ import {AegoraSpendVault} from "../src/AegoraSpendVault.sol";
 import {AegoraEscrowHook} from "../src/hooks/AegoraEscrowHook.sol";
 import {Aegora7702Executor} from "../src/accounts/Aegora7702Executor.sol";
 import {AegoraPolicyModule} from "../src/modules/AegoraPolicyModule.sol";
-import {MockERC20} from "../test/mocks/MockERC20.sol";
+import {MockERC20} from "./mocks/MockERC20.sol";
 
 /// @notice Deploys Protocol V2 in dependency order with deterministic CREATE2 salts and writes a manifest.
 /// @dev Run locally: `forge script script/DeployProtocolV2.s.sol --rpc-url local --broadcast`.

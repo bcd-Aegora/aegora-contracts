@@ -4,7 +4,7 @@ pragma solidity ^0.8.28;
 import {AegoraTestBase} from "../helpers/AegoraTestBase.sol";
 import {AegoraRegistry} from "../../src/AegoraRegistry.sol";
 import {IAegoraRegistry} from "../../src/interfaces/IAegoraRegistry.sol";
-import {MockERC20} from "../mocks/MockERC20.sol";
+import {MockERC20} from "../../script/mocks/MockERC20.sol";
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
 

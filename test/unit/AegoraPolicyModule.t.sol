@@ -7,7 +7,7 @@ import {AegoraPaymentManager} from "../../src/AegoraPaymentManager.sol";
 import {AegoraSpendVault} from "../../src/AegoraSpendVault.sol";
 import {AegoraPolicyModule} from "../../src/modules/AegoraPolicyModule.sol";
 import {IAegoraRegistry} from "../../src/interfaces/IAegoraRegistry.sol";
-import {MockERC20} from "../mocks/MockERC20.sol";
+import {MockERC20} from "../../script/mocks/MockERC20.sol";
 import {DrainingToken} from "../mocks/DrainingToken.sol";
 import {MockSmartAccount} from "../mocks/MockSmartAccount.sol";
 import {MockTarget} from "../mocks/MockTarget.sol";
