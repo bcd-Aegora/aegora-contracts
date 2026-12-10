@@ -269,4 +269,51 @@ contract Aegora7702ExecutorTest is AegoraTestBase {
         account.execute(address(target), 5 ether, abi.encodeWithSelector(MockTarget.bump.selector, 1));
         assertEq(target.counter(), 1);
     }
+
+    function test_sessionNativeCumulativeCapHoldsUnderReentrancy() public {
+        vm.deal(owner, 10 ether);
+        ReentrantNativeTarget reentrant = new ReentrantNativeTarget(account);
+
+        Aegora7702Executor.SessionKeyConfig memory c = _nativeSessionConfig(1 ether, 1.5 ether);
+        c.target = address(reentrant);
+        c.selector = ReentrantNativeTarget.reenter.selector;
+        vm.prank(owner);
+        account.setSessionKey(address(reentrant), c);
+
+        // First call consumes 1 ether; inside reenter(), a second 1 ether call would reach 2 ether > 1.5 ether.
+        // Because cumulativeNativeSpent is updated before the external call, the reentrant call must revert.
+        reentrant.trigger(1 ether);
+        assertTrue(reentrant.reentrantReverted());
+        assertEq(account.getSessionKey(address(reentrant)).cumulativeNativeSpent, 1 ether);
+    }
+}
+
+contract ReentrantNativeTarget {
+    Aegora7702Executor internal immutable ACCOUNT;
+    bool public reentrantReverted;
+    bool internal entered;
+
+    constructor(Aegora7702Executor account_) {
+        ACCOUNT = account_;
+    }
+
+    function trigger(uint256 value) external {
+        ACCOUNT.execute(address(this), value, abi.encodeWithSelector(this.reenter.selector));
+    }
+
+    function reenter() external payable {
+        if (!entered) {
+            entered = true;
+            try ACCOUNT.execute(address(this), msg.value, abi.encodeWithSelector(this.reenter.selector)) {}
+            catch (bytes memory reason) {
+                bytes4 sel;
+                assembly {
+                    sel := mload(add(reason, 32))
+                }
+                if (sel == Aegora7702Executor.CumulativeNativeExceeded.selector) {
+                    reentrantReverted = true;
+                }
+            }
+        }
+    }
 }

@@ -259,4 +259,27 @@ contract AegoraSpendVaultExecutionTest is ProtocolFixture {
         (,,,,, uint256 amount,) = hook.calls(0);
         assertEq(amount, 90);
     }
+
+    function test_refundFromHook_rejectsZeroAmount() public {
+        vm.prank(address(hook));
+        vm.expectRevert(AegoraSpendVault.ZeroAmount.selector);
+        vault.refundFromHook(AGENT, address(usdc), 0);
+    }
+
+    function test_refundFromHook_rejectsZeroReceived() public {
+        ZeroTransferToken zeroToken = new ZeroTransferToken();
+        vm.prank(address(hook));
+        vm.expectRevert(AegoraSpendVault.ZeroReceived.selector);
+        vault.refundFromHook(AGENT, address(zeroToken), 100);
+    }
+}
+
+contract ZeroTransferToken {
+    function balanceOf(address) external pure returns (uint256) {
+        return 0;
+    }
+
+    function transferFrom(address, address, uint256) external pure returns (bool) {
+        return true;
+    }
 }
