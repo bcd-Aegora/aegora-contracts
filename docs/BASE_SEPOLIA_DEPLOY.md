@@ -15,18 +15,18 @@ This document is for a **human operator** only. It describes how to deploy Aegor
 | G1 | **ADR-0014** (`aegora-docs/adr/0014-onchain-protocol-v2.md`) status line is **Accepted** | As of this writing: **Proposed** (becomes Accepted when `feat/protocol-v2` is merged). **Do not broadcast to Base Sepolia until Accepted.** |
 | G2 | **CI green** on `main` / approved merge target (`forge fmt --check`, `FOUNDRY_PROFILE=ci forge test`, Slither, ABI export, snapshot) | Operator confirms: ☐ |
 | G3 | **External security audit** | **Not performed** as of this writing. A testnet deploy does **not** imply audit clearance or production readiness. |
-| G4 | **Open item A** — no cumulative native-value cap across session-key calls ([ADR-0014](https://github.com/bcd-Aegora/aegora-docs/blob/main/adr/0014-onchain-protocol-v2.md)) | ☐ Resolved in code **or** explicitly accepted for testnet by named human (see decision record) |
-| G5 | **Open item B** — de-listed hooks cannot `refundFromHook` for open escrows | ☐ Resolved in code **or** explicitly accepted for testnet by named human (see decision record) |
+| G4 | **Open item A** — no cumulative native-value cap across session-key calls ([ADR-0014](https://github.com/bcd-Aegora/aegora-docs/blob/main/adr/0014-onchain-protocol-v2.md)) | ☑ Resolved in code (`6f48ced`). Code gate passes; human still confirms ADR-0014 **Accepted** on merge, external audit status (G3), and decision record below. |
+| G5 | **Open item B** — de-listed hooks cannot `refundFromHook` for open escrows | ☑ Resolved in code (`cf84e84`). Code gate passes; human still confirms ADR-0014 **Accepted** on merge, external audit status (G3), and decision record below (including residual trade-off for de-listed hooks). |
 | G6 | Human **protocol owner** has approved this broadcast in writing | ☐ |
 
 ### Open-items decision record (A / B)
 
-Complete before broadcast if items remain open in ADR-0014:
+**A** and **B** are resolved in code on `feat/protocol-v2` (`6f48ced`, `cf84e84`); document the owner decision in ADR-0014 Post-review decisions. Before broadcast, a named human still attests awareness of **B**’s residual trade-off (de-listed hooks may still refund) and that **G1**, **G3**, and **G6** are satisfied.
 
 | Item | Decision (`Resolved` / `Accepted risk for testnet`) | Named approver | Date | Notes / link |
 | --- | --- | --- | --- | --- |
-| A | | | | |
-| B | | | | |
+| A | Resolved in code | | | `6f48ced` |
+| B | Resolved in code | | | `cf84e84`; see ADR-0014 residual trade-off |
 
 ---
 
@@ -191,7 +191,7 @@ Stage **only** that manifest file (not `broadcast/`, not `.env`, not keys).
 - **Emergency response (operational):**
   - **Pause** `AegoraRegistry`, `AegoraSpendVault`, `AegoraPaymentManager`, and `AegoraEscrowHook` using `PAUSER_ROLE` (`pause()` on each contract).
   - **Revoke agents** via registry / vault paths (e.g. `Registry.setAgentStatus(..., Revoked)`, `SpendVault.revokeAgent`) and payment `revoke` as appropriate.
-- **Why `withdraw` and escrow refunds still work while paused (gap 8):** Revocation and pause are designed so the kill switch blocks *new* risky writes (`authorize`, `settle`, registrar mutations, etc.) but **does not** trap custodied funds. `FUND_MANAGER_ROLE` `withdraw` on the vault and escrow refund paths (`refundFromHook` / `refundExpired` / dispute resolution flows that release funds) remain available so operators can return funds and unwind escrows during an incident. Pausing is not a substitute for revoking compromised agents.
+- **Why `withdraw` and escrow refunds still work while paused (gap 8):** Revocation and pause are designed so the kill switch blocks *new* risky writes (`authorize`, `settle`, registrar mutations, etc.) but **does not** trap custodied funds. `FUND_MANAGER_ROLE` `withdraw` on the vault and escrow refund paths (`refundFromHook` / `refundExpired` / dispute resolution flows that release funds) remain available so operators can return funds and unwind escrows during an incident. `refundFromHook` accepts **allowlisted hooks or hooks that previously settled through the vault** (not only currently allowlisted hooks). Pausing is not a substitute for revoking compromised agents; pausing does **not** block refunds.
 
 ---
 

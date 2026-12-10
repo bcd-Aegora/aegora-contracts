@@ -56,10 +56,12 @@ Revocation paths (`revoke`, registry `Revoked`, vault `revokeAgent`, etc.) are *
 
 Implementations follow the plan’s **Resolved Spec Gaps** items 1–11, including vault funding (`approve(spendVault)` up to hard limit), session-key `execute`-only batching, escrow refund allowances, ERC-7579 `execType == 0x00`, unsigned `approvalRef` / `requiresApproval`, workspace-scoped providers, submitted-escrow grace refunds, non-paused revocation, manifest schema without in-script tx hashes, **`enforceVaultOnly` vault approvals (gap 10)**, and **required Registry on `Aegora7702Executor` (gap 11)**.
 
-**Open items (unresolved):**
+**Resolved open items (code on `feat/protocol-v2`):**
 
-- **A** — No cumulative native-value cap across session-key calls (policy or config decision).
-- **B** — De-listed hooks cannot `refundFromHook` for open escrows (`isHookAllowed` at refund time).
+- **A (RESOLVED, `6f48ced`)** — Cumulative native-value cap across session-key calls: `maxCumulativeNativeValue` / `cumulativeNativeSpent` on `SessionKeyConfig` / `SessionKey`; checked after `maxNativeValuePerCall` on every session call; `InvalidNativeCap` if cumulative is below per-call max; reset on re-configure or epoch increment; owner self-calls uncapped.
+- **B (RESOLVED, `cf84e84`)** — `refundFromHook` accepts allowlisted hooks or hooks that have settled through the vault; refunds do not check asset allowlist. **Residual trade-off:** a de-listed compromised hook can still credit vault balances up to what it transfers in; de-listing no longer blocks refunds—pause the hook and block new `executePayment` instead (gap 8: pause does not block refunds).
+
+**Open items (unresolved):** **C**–**I** per ADR-0014 (unchanged).
 
 **Known limitations:**
 
