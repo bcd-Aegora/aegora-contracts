@@ -541,4 +541,99 @@ contract AegoraPaymentManagerTest is AegoraTestBase {
         vm.expectRevert(AegoraPaymentManager.ApproverLengthMismatch.selector);
         pm.authorizeWithApprovers(p, signers, sigs);
     }
+
+    /// @dev Builds approver addresses and EIP-712 signatures, sorted by strictly ascending address.
+    function _entryPointApprovals(uint256[] memory keys, bytes32 digest)
+        internal
+        returns (address[] memory signers, bytes[] memory sigs)
+    {
+        signers = new address[](keys.length);
+        sigs = new bytes[](keys.length);
+        for (uint256 i; i < keys.length; ++i) {
+            signers[i] = vm.addr(keys[i]);
+            (uint8 v, bytes32 r, bytes32 s) = vm.sign(keys[i], digest);
+            sigs[i] = abi.encodePacked(r, s, v);
+        }
+        for (uint256 i = 1; i < signers.length; ++i) {
+            for (uint256 j = i; j > 0 && signers[j - 1] > signers[j]; --j) {
+                (signers[j - 1], signers[j]) = (signers[j], signers[j - 1]);
+                (sigs[j - 1], sigs[j]) = (sigs[j], sigs[j - 1]);
+            }
+        }
+    }
+
+    function test_authorizeWithApprovers_autonomousPaymentNeedsNoApprovers() public {
+        address[] memory signers = new address[](0);
+        bytes[] memory sigs = new bytes[](0);
+        vm.prank(authorizer);
+        pm.authorizeWithApprovers(_params(PAY_1, 10e6, false), signers, sigs);
+        assertEq(pm.getAuthorization(PAY_1).approverCount, 0);
+    }
+
+    function test_authorizeWithApprovers_unexpectedApprovalsRevertWhenNotRequired() public {
+        IAegoraPaymentManager.AuthorizationParams memory p = _params(PAY_1, 10e6, false);
+        uint256[] memory keys = new uint256[](1);
+        keys[0] = APPROVER_A_KEY;
+        (address[] memory signers, bytes[] memory sigs) = _entryPointApprovals(keys, pm.hashPaymentApproval(p));
+        vm.prank(authorizer);
+        vm.expectRevert(AegoraPaymentManager.UnexpectedApprovals.selector);
+        pm.authorizeWithApprovers(p, signers, sigs);
+    }
+
+    function test_authorizeWithApprovers_thresholdShortfallReverts() public {
+        // setUp sets the workspace threshold to 2; one approver is not enough.
+        IAegoraPaymentManager.AuthorizationParams memory p = _params(PAY_1, AUTONOMOUS + 1, false);
+        uint256[] memory keys = new uint256[](1);
+        keys[0] = APPROVER_A_KEY;
+        (address[] memory signers, bytes[] memory sigs) = _entryPointApprovals(keys, pm.hashPaymentApproval(p));
+        vm.prank(authorizer);
+        vm.expectRevert(abi.encodeWithSelector(AegoraPaymentManager.ApprovalsRequired.selector, 2, 1));
+        pm.authorizeWithApprovers(p, signers, sigs);
+    }
+
+    function test_authorizeWithApprovers_outOfOrderApproversRevert() public {
+        IAegoraPaymentManager.AuthorizationParams memory p = _params(PAY_1, AUTONOMOUS + 1, false);
+        uint256[] memory keys = new uint256[](2);
+        keys[0] = APPROVER_A_KEY;
+        keys[1] = APPROVER_B_KEY;
+        (address[] memory signers, bytes[] memory sigs) = _entryPointApprovals(keys, pm.hashPaymentApproval(p));
+        address lower = signers[0] < signers[1] ? signers[0] : signers[1];
+        // Swap so the higher address comes first; the lower address then violates strict ascending order.
+        (signers[0], signers[1]) = (signers[1], signers[0]);
+        (sigs[0], sigs[1]) = (sigs[1], sigs[0]);
+        vm.prank(authorizer);
+        vm.expectRevert(abi.encodeWithSelector(AegoraPaymentManager.ApproverOrderInvalid.selector, lower));
+        pm.authorizeWithApprovers(p, signers, sigs);
+    }
+
+    function test_authorizeWithApprovers_nonApproverReverts() public {
+        uint256 outsiderKey = 0xDEAD;
+        IAegoraPaymentManager.AuthorizationParams memory p = _params(PAY_1, AUTONOMOUS + 1, false);
+        uint256[] memory keys = new uint256[](2);
+        keys[0] = APPROVER_A_KEY;
+        keys[1] = outsiderKey;
+        (address[] memory signers, bytes[] memory sigs) = _entryPointApprovals(keys, pm.hashPaymentApproval(p));
+        vm.prank(authorizer);
+        vm.expectRevert(
+            abi.encodeWithSelector(AegoraPaymentManager.NotWorkspaceApprover.selector, vm.addr(outsiderKey))
+        );
+        pm.authorizeWithApprovers(p, signers, sigs);
+    }
+
+    function test_authorizeWithApprovers_zeroAddressApproverReverts() public {
+        IAegoraPaymentManager.AuthorizationParams memory p = _params(PAY_1, AUTONOMOUS + 1, false);
+        address[] memory signers = new address[](2);
+        bytes[] memory sigs = new bytes[](2);
+        signers[0] = address(0);
+        signers[1] = vm.addr(APPROVER_A_KEY);
+        sigs[0] = "";
+        uint256[] memory keys = new uint256[](1);
+        keys[0] = APPROVER_A_KEY;
+        (, bytes[] memory signedA) = _entryPointApprovals(keys, pm.hashPaymentApproval(p));
+        sigs[1] = signedA[0];
+        // The zero address fails the strict-ascending check (0 <= 0) before any signature is read.
+        vm.prank(authorizer);
+        vm.expectRevert(abi.encodeWithSelector(AegoraPaymentManager.ApproverOrderInvalid.selector, address(0)));
+        pm.authorizeWithApprovers(p, signers, sigs);
+    }
 }
