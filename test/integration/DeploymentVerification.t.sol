@@ -5,6 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {DeployProtocolV2} from "../../script/DeployProtocolV2.s.sol";
 import {VerifyDeployment} from "../../script/VerifyDeployment.s.sol";
 import {AegoraRegistry} from "../../src/AegoraRegistry.sol";
+import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
 
 /// @dev Sets role env vars and calls `run()` in one transaction so parallel `forge test` jobs cannot race on `vm.setEnv`.
 contract DeploymentEnvRunner is Test {
@@ -153,6 +154,22 @@ contract DeploymentVerificationTest is Test {
         _assertRoleAddress(json, "AegoraEvidenceRegistry", "PAUSER_ROLE");
         _assertRoleAddress(json, "AegoraEscrowHook", "DISPUTE_RESOLVER_ROLE");
         _assertRoleAddress(json, "AegoraEscrowHook", "PAUSER_ROLE");
+        _assertRoleAddress(json, "TimelockController", "PROPOSER_ROLE");
+        _assertRoleAddress(json, "TimelockController", "EXECUTOR_ROLE");
+    }
+
+    function test_verifyDetectsTimelockMissingProposer() public {
+        vm.chainId(31337);
+        manifestPath = _runDeploy(registrar, authorizer);
+
+        address timelock = _readAddress(manifestPath, "TimelockController");
+        bytes32 proposerRole = keccak256("PROPOSER_ROLE");
+        vm.prank(admin);
+        IAccessControl(timelock).renounceRole(proposerRole, admin);
+
+        string[] memory failures = new VerifyDeployment().verify(manifestPath);
+        assertEq(failures.length, 1);
+        assertEq(failures[0], "TimelockController proposer missing PROPOSER_ROLE");
     }
 
     function _assertContractAddress(string memory json, string memory name) internal pure {

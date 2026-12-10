@@ -20,6 +20,9 @@ contract AegoraEscrowHook is AccessControl, Pausable, ReentrancyGuard, IAegoraSe
     /// @dev Gap 7: a submitted escrow that nobody releases or disputes is refundable after this grace period.
     uint64 public constant SUBMITTED_GRACE_PERIOD = 7 days;
 
+    /// @dev A disputed escrow that the resolver fails to resolve within this window can be refunded permissionlessly.
+    uint64 public constant DISPUTE_TIMEOUT = 14 days;
+
     enum EscrowStatus {
         None,
         Funded,
@@ -39,6 +42,7 @@ contract AegoraEscrowHook is AccessControl, Pausable, ReentrancyGuard, IAegoraSe
         uint64 deadline;
         bytes32 termsHash;
         bytes32 deliverableHash;
+        uint64 disputedAt;
         EscrowStatus status;
     }
 
@@ -126,6 +130,7 @@ contract AegoraEscrowHook is AccessControl, Pausable, ReentrancyGuard, IAegoraSe
             deadline: deadline,
             termsHash: termsHash,
             deliverableHash: bytes32(0),
+            disputedAt: 0,
             status: EscrowStatus.Funded
         });
         emit EscrowFunded(paymentId, workspaceId, agentId, payTo, asset, amount, evaluator, deadline, termsHash);
@@ -165,6 +170,7 @@ contract AegoraEscrowHook is AccessControl, Pausable, ReentrancyGuard, IAegoraSe
         bool allowed = msg.sender == r.evaluator || hasRole(PAUSER_ROLE, msg.sender)
             || registry.isWorkspaceApprover(r.workspaceId, msg.sender);
         if (!allowed) revert NotDisputer(msg.sender);
+        r.disputedAt = uint64(block.timestamp);
         r.status = EscrowStatus.Disputed;
         emit EscrowDisputed(paymentId, reasonHash, msg.sender);
     }
@@ -185,7 +191,8 @@ contract AegoraEscrowHook is AccessControl, Pausable, ReentrancyGuard, IAegoraSe
     }
 
     /// @notice Permissionless refund after expiry. Funded escrows expire at `deadline`; submitted escrows
-    ///         expire only after `deadline + SUBMITTED_GRACE_PERIOD` (gap 7).
+    ///         expire after `deadline + SUBMITTED_GRACE_PERIOD` (gap 7); disputed escrows expire after
+    ///         `disputedAt + DISPUTE_TIMEOUT` so funds can never be permanently locked if a resolver goes offline.
     function refundExpired(bytes32 paymentId) external nonReentrant {
         EscrowRecord storage r = _escrows[paymentId];
         if (r.status == EscrowStatus.None) revert UnknownEscrow(paymentId);
@@ -193,6 +200,8 @@ contract AegoraEscrowHook is AccessControl, Pausable, ReentrancyGuard, IAegoraSe
             if (block.timestamp <= r.deadline) revert DeadlineNotPassed(paymentId);
         } else if (r.status == EscrowStatus.Submitted) {
             if (block.timestamp <= uint256(r.deadline) + SUBMITTED_GRACE_PERIOD) revert DeadlineNotPassed(paymentId);
+        } else if (r.status == EscrowStatus.Disputed) {
+            if (block.timestamp <= uint256(r.disputedAt) + DISPUTE_TIMEOUT) revert DeadlineNotPassed(paymentId);
         } else {
             revert InvalidState(paymentId, r.status);
         }
