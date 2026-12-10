@@ -65,6 +65,13 @@ contract AegoraPolicyModuleTest is AegoraTestBase {
         return account.execute(bytes32(0), exec);
     }
 
+    function _reinstall(MockSmartAccount acct, address owner) internal {
+        vm.prank(address(acct));
+        module.onUninstall("");
+        vm.prank(owner);
+        acct.installHook(address(module), abi.encode(AGENT, address(registry), address(vault), false));
+    }
+
     function _installVaultOnlyAccount() internal returns (MockSmartAccount vaultOnly, address owner) {
         owner = makeAddr("vaultOnlyOwner");
         vaultOnly = new MockSmartAccount(owner);
@@ -259,6 +266,63 @@ contract AegoraPolicyModuleTest is AegoraTestBase {
         vm.prank(accountOwner);
         vm.expectRevert(abi.encodeWithSelector(AegoraPolicyModule.TargetNotAllowed.selector, address(usdc)));
         account.execute(bytes32(0), exec);
+    }
+
+    function test_reinstallDoesNotInheritDailyLimit() public {
+        uint256 priorLimit = 500e6;
+        assertEq(module.dailyLimitOf(address(account), address(usdc)), priorLimit);
+
+        _reinstall(account, accountOwner);
+
+        assertEq(module.dailyLimitOf(address(account), address(usdc)), 0);
+
+        bytes memory exec = _transferExec(payTo, 50e6);
+        vm.prank(accountOwner);
+        vm.expectRevert(abi.encodeWithSelector(AegoraPolicyModule.AccountDailyCapExceeded.selector, 50e6, 0));
+        account.execute(bytes32(0), exec);
+    }
+
+    function test_reinstallResetsDailySpend() public {
+        uint256 limit = 100e6;
+        uint256 spent = 50e6;
+
+        vm.prank(address(account));
+        module.setDailyLimit(address(usdc), limit);
+        _exec(_transferExec(payTo, spent));
+        assertEq(module.dailySpentOf(address(account), address(usdc)), spent);
+
+        _reinstall(account, accountOwner);
+
+        vm.prank(address(account));
+        module.setDailyLimit(address(usdc), limit);
+        assertEq(module.dailySpentOf(address(account), address(usdc)), 0);
+
+        _exec(_transferExec(payTo, limit));
+        assertEq(module.dailySpentOf(address(account), address(usdc)), limit);
+    }
+
+    function test_reinstallEpochIsolatesAccounts() public {
+        address owner2 = makeAddr("accountOwner2");
+        MockSmartAccount account2 = new MockSmartAccount(owner2);
+        usdc.mint(address(account2), 10_000e6);
+        vm.prank(owner2);
+        account2.installHook(address(module), abi.encode(AGENT, address(registry), address(vault), false));
+        vm.prank(address(account2));
+        module.setDailyLimit(address(usdc), 300e6);
+        vm.prank(owner2);
+        account2.execute(bytes32(0), _transferExec(payTo, 80e6));
+
+        assertEq(module.dailyLimitOf(address(account), address(usdc)), 500e6);
+        assertEq(module.dailySpentOf(address(account), address(usdc)), 0);
+        assertEq(module.dailyLimitOf(address(account2), address(usdc)), 300e6);
+        assertEq(module.dailySpentOf(address(account2), address(usdc)), 80e6);
+
+        _reinstall(account, accountOwner);
+
+        assertEq(module.dailyLimitOf(address(account), address(usdc)), 0);
+        assertEq(module.dailySpentOf(address(account), address(usdc)), 0);
+        assertEq(module.dailyLimitOf(address(account2), address(usdc)), 300e6);
+        assertEq(module.dailySpentOf(address(account2), address(usdc)), 80e6);
     }
 
     function test_nestedDrainCaughtEndToEnd() public {

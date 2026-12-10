@@ -22,8 +22,10 @@ contract AegoraPolicyModule is IERC7579Hook {
     }
 
     mapping(address account => AccountConfig) private _configs;
-    mapping(address account => mapping(address asset => uint256)) private _dailyLimits;
-    mapping(address account => mapping(address asset => mapping(uint256 day => uint256))) private _dailySpent;
+    mapping(address account => uint64) private _installEpoch;
+    mapping(address account => mapping(uint64 epoch => mapping(address asset => uint256))) private _dailyLimits;
+    mapping(address account => mapping(uint64 epoch => mapping(address asset => mapping(uint256 day => uint256))))
+        private _dailySpent;
 
     error AlreadyInitialized(address account);
     error NotInitialized(address account);
@@ -59,6 +61,7 @@ contract AegoraPolicyModule is IERC7579Hook {
         if (IAegoraRegistry(registry_).getAgent(agentId).status == IAegoraRegistry.EntityStatus.None) {
             revert UnknownAgent(agentId);
         }
+        ++_installEpoch[msg.sender];
         _configs[msg.sender] = AccountConfig({
             initialized: true,
             agentId: agentId,
@@ -70,9 +73,8 @@ contract AegoraPolicyModule is IERC7579Hook {
     }
 
     /// @notice Clears the account's module configuration on uninstall.
-    /// @dev Known limitation: `_dailyLimits` and `_dailySpent` for this account are not cleared. After reinstall
-    ///      on the same address, prior daily limit and spend counters still apply. The account must call
-    ///      `setDailyLimit` again after reinstall to reset its cap (and should account for any prior day spend).
+    /// @dev Daily limits and spend counters are keyed by an install epoch incremented on each `onInstall`, so a
+    ///      reinstall starts with empty limit/spend state without deleting prior epoch storage.
     function onUninstall(bytes calldata) external {
         if (!_configs[msg.sender].initialized) revert NotInitialized(msg.sender);
         delete _configs[msg.sender];
@@ -92,7 +94,7 @@ contract AegoraPolicyModule is IERC7579Hook {
     /// @dev Called by the smart account itself (msg.sender is the account).
     function setDailyLimit(address asset, uint256 limit) external {
         if (!_configs[msg.sender].initialized) revert NotInitialized(msg.sender);
-        _dailyLimits[msg.sender][asset] = limit;
+        _dailyLimits[msg.sender][_installEpoch[msg.sender]][asset] = limit;
         emit AccountDailyLimitSet(msg.sender, asset, limit);
     }
 
@@ -171,11 +173,11 @@ contract AegoraPolicyModule is IERC7579Hook {
     }
 
     function dailyLimitOf(address account, address asset) external view returns (uint256) {
-        return _dailyLimits[account][asset];
+        return _dailyLimits[account][_installEpoch[account]][asset];
     }
 
     function dailySpentOf(address account, address asset) external view returns (uint256) {
-        return _dailySpent[account][asset][block.timestamp / 1 days];
+        return _dailySpent[account][_installEpoch[account]][asset][block.timestamp / 1 days];
     }
 
     // ------------------------------------------------------------ internal
@@ -197,12 +199,13 @@ contract AegoraPolicyModule is IERC7579Hook {
     }
 
     function _countDaily(address account, address asset, uint256 amount) internal {
+        uint64 epoch = _installEpoch[account];
         uint256 day = block.timestamp / 1 days;
-        uint256 used = _dailySpent[account][asset][day];
-        uint256 limit = _dailyLimits[account][asset];
+        uint256 used = _dailySpent[account][epoch][asset][day];
+        uint256 limit = _dailyLimits[account][epoch][asset];
         uint256 remaining = limit > used ? limit - used : 0;
         if (amount > remaining) revert AccountDailyCapExceeded(amount, remaining);
-        _dailySpent[account][asset][day] = used + amount;
+        _dailySpent[account][epoch][asset][day] = used + amount;
     }
 
     function _snapshot(address token, uint256 maxDelta) internal view returns (bytes memory) {
