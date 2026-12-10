@@ -1,0 +1,7 @@
+# Protocol V2 line-ending policy: LF in the index and the working tree.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
+*.pdf binary
