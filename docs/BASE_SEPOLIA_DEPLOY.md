@@ -21,12 +21,16 @@ This document is for a **human operator** only. It describes how to deploy Aegor
 
 ### Open-items decision record (A / B)
 
-**A** and **B** are resolved in code on `feat/protocol-v2` (`6f48ced`, `cf84e84`); document the owner decision in ADR-0014 Post-review decisions. Before broadcast, a named human still attests awareness of **B**’s residual trade-off (de-listed hooks may still refund) and that **G1**, **G3**, and **G6** are satisfied.
+**A**, **B**, **C**, **E**, **G**, and **H** are resolved in code on `feat/protocol-v2` (`6f48ced`, `cf84e84`, `16263cb`, `b060a6a`, `8875da3`, `ae9303f`); document the owner decision in ADR-0014 Post-review decisions. Before broadcast, a named human still attests awareness of **B**’s residual trade-off (de-listed hooks may still refund) and that **C**'s residual trade-off (account-owner uninstall and reinstall resets its own daily window) is acknowledged, and that **G1**, **G3**, and **G6** are satisfied.
 
 | Item | Decision (`Resolved` / `Accepted risk for testnet`) | Named approver | Date | Notes / link |
 | --- | --- | --- | --- | --- |
 | A | Resolved in code | | | `6f48ced` |
 | B | Resolved in code | | | `cf84e84`; see ADR-0014 residual trade-off |
+| C | Resolved in code | | | `16263cb`; residual: account-owner reinstall resets its own daily window (ADR-0014) |
+| E | Resolved in code | | | `b060a6a`; deposit success still about 48% under fuzzing |
+| G | Resolved in code | | | `8875da3` (`.gitattributes` LF policy) |
+| H | Resolved in code | | | `ae9303f` (`MockERC20` moved to `script/mocks/`) |
 
 ---
 
@@ -131,7 +135,7 @@ forge script script\DeployProtocolV2.s.sol --rpc-url base_sepolia
 - On chain **84532**, the script allowlists **Base Sepolia Circle testnet USDC** only: `0x036CbD53842c5426634e7929541eC2318f3dCF7e` (see `BASE_SEPOLIA_USDC` in the deploy script).
 - On Anvil (**31337**) only, the script also deploys local mocks `mUSDC` / `mEURC` via `MockERC20`.
 
-**Known limitation:** `DeployProtocolV2.s.sol` imports `MockERC20` from `test/` for local mocks. That import is unused on Base Sepolia but remains in the script (recorded in Task 13).
+**Resolved (open item H, `ae9303f`):** `DeployProtocolV2.s.sol` imports `MockERC20` from `script/mocks/`; no import from `test/` remains. Local mocks are deployed only on Anvil.
 
 Record simulation output (planned addresses, gas estimates) for operator review.
 

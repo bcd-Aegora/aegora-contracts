@@ -61,13 +61,18 @@ Implementations follow the plan’s **Resolved Spec Gaps** items 1–11, includi
 - **A (RESOLVED, `6f48ced`)** — Cumulative native-value cap across session-key calls: `maxCumulativeNativeValue` / `cumulativeNativeSpent` on `SessionKeyConfig` / `SessionKey`; checked after `maxNativeValuePerCall` on every session call; `InvalidNativeCap` if cumulative is below per-call max; reset on re-configure or epoch increment; owner self-calls uncapped.
 - **B (RESOLVED, `cf84e84`)** — `refundFromHook` accepts allowlisted hooks or hooks that have settled through the vault; refunds do not check asset allowlist. **Residual trade-off:** a de-listed compromised hook can still credit vault balances up to what it transfers in; de-listing no longer blocks refunds—pause the hook and block new `executePayment` instead (gap 8: pause does not block refunds).
 
-**Open items (unresolved):** **C**–**I** per ADR-0014 (unchanged).
+- **C (RESOLVED, `16263cb`)** — Install epoch: each `onInstall` bumps `_installEpoch[account]`; daily limit and spend are keyed by epoch, so a reinstall starts at zero. Residual trade-off below.
+- **E (RESOLVED, `b060a6a`)** — Invariant handler rotates to a fresh agent after revoke or pause; deterministic test `test_handlerKeepsSettlingAfterRevoke` locks the behavior.
+- **G (RESOLVED, `8875da3`)** — `.gitattributes` enforces LF for text files.
+- **H (RESOLVED, `ae9303f`)** — `MockERC20` lives in `script/mocks/`; `DeployProtocolV2.s.sol` no longer imports from `test/`.
+
+**Open items (unresolved):** **D**, **F**, **I** per ADR-0014, plus the no-external-audit statement.
 
 **Known limitations:**
 
-- **C** — `AegoraPolicyModule.onUninstall` does not reset daily limits or spend counters.
+- **C (residual)** — Reinstall starts fresh, but the account owner can reset its own daily window by uninstalling and reinstalling the hook. Agents cannot trigger module lifecycle calls.
 - **D** — Policy binds only ERC-7579 accounts that install the hook; non-compliant accounts can bypass on-chain guardrails.
-- **E** — Invariant handler `revokeAgent` / `pauseAgent` are sticky, reducing effective fuzz coverage despite high call counts.
+- **E (residual)** — Agent rotation keeps settlement fuzzing active, but under fuzzing `deposit` still succeeds on about 48% of attempts.
 
 ## Safety posture
 
