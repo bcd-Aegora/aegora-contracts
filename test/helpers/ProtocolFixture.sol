@@ -74,23 +74,34 @@ abstract contract ProtocolFixture is AegoraTestBase {
         view
         returns (IAegoraPaymentManager.AuthorizationParams memory p)
     {
+        return _paramsForAgent(AGENT, id, asset, amount, hook, hookDataHash);
+    }
+
+    function _paramsForAgent(
+        bytes32 agentId,
+        bytes32 id,
+        address asset,
+        uint256 amount,
+        address hook,
+        bytes32 hookDataHash
+    ) internal view returns (IAegoraPaymentManager.AuthorizationParams memory p) {
         p = IAegoraPaymentManager.AuthorizationParams({
-            paymentId: id,
-            workspaceId: WORKSPACE,
-            agentId: AGENT,
-            providerId: PROVIDER,
-            payTo: payTo,
-            asset: asset,
-            amountBaseUnits: amount,
-            policyHash: POLICY_HASH,
-            policyVersion: 1,
-            requestFingerprint: keccak256(abi.encode(id)),
-            approvalRef: bytes32(0),
-            hook: hook,
-            hookDataHash: hookDataHash,
-            expiresAt: uint64(vm.getBlockTimestamp() + 1 days),
-            requiresApproval: false
-        });
+                paymentId: id,
+                workspaceId: WORKSPACE,
+                agentId: agentId,
+                providerId: PROVIDER,
+                payTo: payTo,
+                asset: asset,
+                amountBaseUnits: amount,
+                policyHash: POLICY_HASH,
+                policyVersion: 1,
+                requestFingerprint: keccak256(abi.encode(id)),
+                approvalRef: bytes32(0),
+                hook: hook,
+                hookDataHash: hookDataHash,
+                expiresAt: uint64(vm.getBlockTimestamp() + 1 days),
+                requiresApproval: false
+            });
     }
 
     /// @dev Authorizes an autonomous payment (amount <= autonomous limit, no approvals).
@@ -122,6 +133,12 @@ abstract contract ProtocolFixture is AegoraTestBase {
         _authorizeAutonomous(id, address(usdc), amount, address(0), bytes32(0));
     }
 
+    function authorizeAutonomousForAgentPublic(bytes32 agentId, bytes32 id, uint256 amount) external {
+        bytes[] memory none = new bytes[](0);
+        vm.prank(authorizer);
+        pm.authorize(_paramsForAgent(agentId, id, address(usdc), amount, address(0), bytes32(0)), none);
+    }
+
     function paramsPublic(bytes32 id, uint256 amount)
         external
         view
@@ -136,23 +153,73 @@ abstract contract ProtocolFixture is AegoraTestBase {
         pm.authorize(_params(id, address(usdc), amount, address(0), bytes32(0)), none);
     }
 
+    function authorizeWithoutApprovalsForAgentPublic(bytes32 agentId, bytes32 id, uint256 amount) external {
+        bytes[] memory none = new bytes[](0);
+        vm.prank(authorizer);
+        pm.authorize(_paramsForAgent(agentId, id, address(usdc), amount, address(0), bytes32(0)), none);
+    }
+
     function executePaymentPublic(bytes32 paymentId, uint256 amountBaseUnits) external {
+        _executePaymentForAgent(AGENT, paymentId, amountBaseUnits);
+    }
+
+    function executePaymentForAgentPublic(bytes32 agentId, bytes32 paymentId, uint256 amountBaseUnits) external {
+        _executePaymentForAgent(agentId, paymentId, amountBaseUnits);
+    }
+
+    function _executePaymentForAgent(bytes32 agentId, bytes32 paymentId, uint256 amountBaseUnits) internal {
         vm.prank(executor);
-        vault.executePayment(paymentId, AGENT, address(usdc), payTo, amountBaseUnits, address(0), "");
+        vault.executePayment(paymentId, agentId, address(usdc), payTo, amountBaseUnits, address(0), "");
     }
 
     function revokeAgentPublic() external {
+        _revokeAgentFor(AGENT);
+    }
+
+    function revokeAgentForAgentPublic(bytes32 agentId) external {
+        _revokeAgentFor(agentId);
+    }
+
+    function _revokeAgentFor(bytes32 agentId) internal {
         vm.prank(pauser);
-        vault.revokeAgent(AGENT);
+        vault.revokeAgent(agentId);
     }
 
     function pauseAgentPublic() external {
+        _pauseAgentFor(AGENT);
+    }
+
+    function pauseAgentForAgentPublic(bytes32 agentId) external {
+        _pauseAgentFor(agentId);
+    }
+
+    function _pauseAgentFor(bytes32 agentId) internal {
         vm.prank(registrar);
-        registry.setAgentStatus(AGENT, IAegoraRegistry.EntityStatus.Paused);
+        registry.setAgentStatus(agentId, IAegoraRegistry.EntityStatus.Paused);
     }
 
     function withdrawPublic(uint256 amount) external {
+        _withdrawForAgent(AGENT, amount);
+    }
+
+    function withdrawForAgentPublic(bytes32 agentId, uint256 amount) external {
+        _withdrawForAgent(agentId, amount);
+    }
+
+    function _withdrawForAgent(bytes32 agentId, uint256 amount) internal {
         vm.prank(fundManager);
-        vault.withdraw(AGENT, address(usdc), stranger, amount);
+        vault.withdraw(agentId, address(usdc), stranger, amount);
+    }
+
+    function registerInvariantAgentPublic(bytes32 agentId) external {
+        vm.startPrank(registrar);
+        registry.registerAgent(WORKSPACE, agentId, keccak256(abi.encode("invariant-agent-meta", agentId)));
+        registry.setAgentAssetLimits(agentId, address(usdc), HARD_LIMIT, AUTONOMOUS_LIMIT);
+        registry.setAgentAssetLimits(agentId, address(eurc), HARD_LIMIT, AUTONOMOUS_LIMIT);
+        registry.anchorPolicy(agentId, POLICY_HASH, 1, 0);
+        vm.stopPrank();
+
+        vm.prank(fundManager);
+        vault.setDailyLimit(agentId, address(usdc), 1_500e6);
     }
 }
