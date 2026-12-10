@@ -224,4 +224,29 @@ contract AegoraEscrowHookTest is ProtocolFixture {
         assertEq(escrow.totalEscrowed(address(usdc)), 0);
         assertEq(uint8(escrow.getEscrow(bytes32("e14")).status), uint8(AegoraEscrowHook.EscrowStatus.Refunded));
     }
+
+    function test_disputedEscrowRefundsAfterTimeout() public {
+        bytes32 pid = bytes32("e15");
+        _fund(pid);
+        uint256 vaultBefore = vault.balanceOf(AGENT, address(usdc));
+
+        vm.prank(evaluator);
+        escrow.dispute(pid, keccak256("non-delivery"));
+        uint64 disputedAt = escrow.getEscrow(pid).disputedAt;
+        assertEq(disputedAt, uint64(block.timestamp));
+
+        // Before DISPUTE_TIMEOUT expires, permissionless refund must revert.
+        vm.warp(uint256(disputedAt) + escrow.DISPUTE_TIMEOUT());
+        vm.expectRevert(abi.encodeWithSelector(AegoraEscrowHook.DeadlineNotPassed.selector, pid));
+        escrow.refundExpired(pid);
+
+        // After DISPUTE_TIMEOUT expires, anyone can refund to the SpendVault so funds cannot lock.
+        vm.warp(uint256(disputedAt) + escrow.DISPUTE_TIMEOUT() + 1);
+        vm.prank(stranger);
+        escrow.refundExpired(pid);
+
+        assertEq(vault.balanceOf(AGENT, address(usdc)), vaultBefore + ESCROW_AMOUNT);
+        assertEq(escrow.totalEscrowed(address(usdc)), 0);
+        assertEq(uint8(escrow.getEscrow(pid).status), uint8(AegoraEscrowHook.EscrowStatus.Refunded));
+    }
 }

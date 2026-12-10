@@ -252,4 +252,48 @@ contract AegoraSpendVaultDepositTest is AegoraTestBase {
         vm.expectRevert(AegoraSpendVault.ZeroAddress.selector);
         vault.setAssetDepositCap(address(0), 100e6);
     }
+
+    function test_assetDepositCap_notGriefedByDirectTransfer() public {
+        vm.prank(admin);
+        vault.setAssetDepositCap(address(usdc), 100e6);
+
+        // Attacker donates tokens directly to the vault, exceeding the TVL cap on raw balanceOf.
+        usdc.mint(address(vault), 500e6);
+        assertEq(vault.totalAccountedOf(address(usdc)), 0);
+
+        // Legitimate deposit up to the cap still succeeds because the cap tracks accounted TVL.
+        vm.prank(funder);
+        vault.deposit(AGENT, address(usdc), 100e6);
+        assertEq(vault.totalAccountedOf(address(usdc)), 100e6);
+        assertEq(vault.balanceOf(AGENT, address(usdc)), 100e6);
+
+        // Withdrawing frees accounted cap room.
+        vm.prank(fundManager);
+        vault.withdraw(AGENT, address(usdc), payTo, 40e6);
+        assertEq(vault.totalAccountedOf(address(usdc)), 60e6);
+
+        vm.prank(funder);
+        vault.deposit(AGENT, address(usdc), 40e6);
+        assertEq(vault.totalAccountedOf(address(usdc)), 100e6);
+    }
+
+    function test_deposit_rejectsZeroReceived() public {
+        ZeroDepositToken zeroToken = new ZeroDepositToken();
+        vm.prank(admin);
+        registry.setAssetAllowed(address(zeroToken), true);
+
+        vm.prank(funder);
+        vm.expectRevert(AegoraSpendVault.ZeroReceived.selector);
+        vault.deposit(AGENT, address(zeroToken), 100);
+    }
+}
+
+contract ZeroDepositToken {
+    function balanceOf(address) external pure returns (uint256) {
+        return 0;
+    }
+
+    function transferFrom(address, address, uint256) external pure returns (bool) {
+        return true;
+    }
 }

@@ -59,6 +59,7 @@ contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
     mapping(bytes32 agentId => bool) private _revokedAgents;
     mapping(address hook => bool) private _hookSettled;
     mapping(address asset => uint256) private _assetDepositCaps;
+    mapping(address asset => uint256) private _totalAccounted;
 
     constructor(address admin, address registry_, address paymentManager_) {
         if (admin == address(0) || registry_ == address(0) || paymentManager_ == address(0)) revert ZeroAddress();
@@ -86,10 +87,14 @@ contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
         IERC20(asset).safeTransferFrom(msg.sender, address(this), amount);
         uint256 afterBal = IERC20(asset).balanceOf(address(this));
         uint256 received = afterBal - before;
+        // slither-disable-next-line incorrect-equality: Fail closed on zero-received deposits, matching refundFromHook.
+        if (received == 0) revert ZeroReceived();
 
+        uint256 nextAccounted = _totalAccounted[asset] + received;
         uint256 cap = _assetDepositCaps[asset];
-        if (cap != 0 && afterBal > cap) revert AssetDepositCapExceeded(asset, afterBal, cap);
+        if (cap != 0 && nextAccounted > cap) revert AssetDepositCapExceeded(asset, nextAccounted, cap);
 
+        _totalAccounted[asset] = nextAccounted;
         _balances[agentId][asset] += received;
         emit Deposited(agentId, asset, msg.sender, received);
     }
@@ -121,6 +126,7 @@ contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
         uint256 available = _balances[agentId][asset];
         if (available < amount) revert InsufficientBalance(agentId, asset, amount, available);
         _balances[agentId][asset] = available - amount;
+        _totalAccounted[asset] -= amount;
         IERC20(asset).safeTransfer(to, amount);
         emit Withdrawn(agentId, asset, to, amount);
     }
@@ -156,6 +162,7 @@ contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
         _spendDaily(agentId, asset, amount);
 
         _balances[agentId][asset] = available - amount;
+        _totalAccounted[asset] -= amount;
 
         bytes32 hookDataHash = hook == address(0) ? bytes32(0) : keccak256(hookData);
         paymentManager.consume(paymentId, agentId, payTo_, asset, amount, hook, hookDataHash);
@@ -195,6 +202,7 @@ contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
         // slither-disable-next-line incorrect-equality: Fail closed on fee-on-transfer refunds; vault credits only measured inbound amount. test_refundFromHookCreditsWithoutResettingSpent in AegoraSpendVaultExecution.t.sol
         if (received == 0) revert ZeroReceived();
 
+        _totalAccounted[asset] += received;
         _balances[agentId][asset] += received;
         emit RefundCredited(agentId, asset, msg.sender, received);
     }
@@ -242,5 +250,9 @@ contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
 
     function assetDepositCapOf(address asset) external view returns (uint256) {
         return _assetDepositCaps[asset];
+    }
+
+    function totalAccountedOf(address asset) external view returns (uint256) {
+        return _totalAccounted[asset];
     }
 }

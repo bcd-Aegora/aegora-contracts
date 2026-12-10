@@ -10,6 +10,7 @@ import {AegoraPaymentManager} from "../src/AegoraPaymentManager.sol";
 import {AegoraSpendVault} from "../src/AegoraSpendVault.sol";
 import {AegoraEscrowHook} from "../src/hooks/AegoraEscrowHook.sol";
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
+import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 
 /// @notice Checks live chain state against a manifest. Callable from tests and from `forge script` on-chain.
 contract VerifyDeployment is Script {
@@ -136,6 +137,19 @@ contract VerifyDeployment is Script {
             if (!IAccessControl(cores[i]).hasRole(bytes32(0), timelockAddr)) {
                 failures[n++] = string.concat("TimelockController lacks DEFAULT_ADMIN_ROLE on ", names[i]);
             }
+        }
+        TimelockController tl = TimelockController(payable(timelockAddr));
+        uint256 expectedDelay = block.chainid == 31337 ? 0 : 2 days;
+        if (tl.getMinDelay() != expectedDelay) {
+            failures[n++] = "TimelockController minDelay mismatch";
+        }
+        address proposer = json.readAddress(".roles.TimelockController.PROPOSER_ROLE");
+        address executor = json.readAddress(".roles.TimelockController.EXECUTOR_ROLE");
+        if (!tl.hasRole(tl.PROPOSER_ROLE(), proposer)) {
+            failures[n++] = "TimelockController proposer missing PROPOSER_ROLE";
+        }
+        if (!tl.hasRole(tl.EXECUTOR_ROLE(), executor)) {
+            failures[n++] = "TimelockController executor missing EXECUTOR_ROLE";
         }
         return n;
     }

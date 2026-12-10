@@ -202,12 +202,17 @@ contract DeployProtocolV2 is Script {
         vm.serializeAddress(escrowRoles, "DISPUTE_RESOLVER_ROLE", r.disputeResolver);
         string memory escrowJson = vm.serializeAddress(escrowRoles, "PAUSER_ROLE", r.pauser);
 
+        string memory tlRoles = "TimelockController";
+        vm.serializeAddress(tlRoles, "PROPOSER_ROLE", r.admin);
+        string memory tlJson = vm.serializeAddress(tlRoles, "EXECUTOR_ROLE", r.admin);
+
         string memory rolesJson = "rolesRoot";
         vm.serializeString(rolesJson, "AegoraRegistry", regJson);
         vm.serializeString(rolesJson, "AegoraPaymentManager", pmJson);
         vm.serializeString(rolesJson, "AegoraSpendVault", vaultJson);
         vm.serializeString(rolesJson, "AegoraEvidenceRegistry", evJson);
-        string memory rolesFinal = vm.serializeString(rolesJson, "AegoraEscrowHook", escrowJson);
+        vm.serializeString(rolesJson, "AegoraEscrowHook", escrowJson);
+        string memory rolesFinal = vm.serializeString(rolesJson, "TimelockController", tlJson);
 
         string memory root = "root";
         vm.serializeUint(root, "schemaVersion", 2);
