@@ -249,6 +249,25 @@
   },
   {
     "type": "function",
+    "name": "hasSettledViaHook",
+    "inputs": [
+      {
+        "name": "hook",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "isAgentRevokedLocally",
     "inputs": [
       {

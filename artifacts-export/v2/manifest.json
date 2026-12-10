@@ -16,7 +16,7 @@
     },
     "AegoraSpendVault": {
       "source": "src/AegoraSpendVault.sol",
-      "abiSha256": "f9a757076902384bde1ccba0db9a06d43183453f11a02630121a041e5bbc5ad9"
+      "abiSha256": "0d93cf806b6d4e57f0bd0e03bcbf33d1d8dcdf52284e844842c0f93694c1deb8"
     },
     "AegoraEscrowHook": {
       "source": "src/hooks/AegoraEscrowHook.sol",
@@ -24,11 +24,11 @@
     },
     "Aegora7702Executor": {
       "source": "src/accounts/Aegora7702Executor.sol",
-      "abiSha256": "4a78a6f1edc3a02f31f0eaa5e367da41bb1fae8e2cb1380e668df9c5e21a3ac6"
+      "abiSha256": "fa0e904557c812ca91b21aea37678f4947fcce962676f84296ff45d6170f9117"
     },
     "AegoraPolicyModule": {
       "source": "src/modules/AegoraPolicyModule.sol",
-      "abiSha256": "1f5515c27ee7eee9d385bc2dc0944412031b3c40b3dce96f0d523c6af2616610"
+      "abiSha256": "51860cce3f67a372165a2d02d5d040110b761eb3ea1181136e95058f8938608c"
     }
   }
 }

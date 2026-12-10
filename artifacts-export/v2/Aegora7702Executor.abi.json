@@ -125,6 +125,11 @@
             "internalType": "uint256"
           },
           {
+            "name": "maxCumulativeNativeValue",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
             "name": "maxTokenAmountPerCall",
             "type": "uint256",
             "internalType": "uint256"
@@ -136,6 +141,11 @@
           },
           {
             "name": "cumulativeTokenSpent",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "cumulativeNativeSpent",
             "type": "uint256",
             "internalType": "uint256"
           },
@@ -228,6 +238,11 @@
           },
           {
             "name": "maxNativeValuePerCall",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "maxCumulativeNativeValue",
             "type": "uint256",
             "internalType": "uint256"
           },
@@ -349,7 +364,23 @@
   },
   {
     "type": "error",
+    "name": "CumulativeNativeExceeded",
+    "inputs": [
+      {
+        "name": "next",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "InvalidKey",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "InvalidNativeCap",
     "inputs": []
   },
   {
