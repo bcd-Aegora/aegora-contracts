@@ -9,3 +9,8 @@ typechain-types/
 !.env.example
 *.log
 .DS_Store
+
+# Foundry
+out/
+broadcast/*/31337/
+deployments/anvil-31337.json
