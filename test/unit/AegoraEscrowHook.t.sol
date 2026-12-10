@@ -206,4 +206,22 @@ contract AegoraEscrowHookTest is ProtocolFixture {
         vm.expectRevert(abi.encodeWithSelector(Pausable.EnforcedPause.selector));
         escrow.release(bytes32("e13"));
     }
+
+    function test_delistedHookStillRefundsOpenEscrow() public {
+        uint64 localDeadline = uint64(block.timestamp + 1 hours);
+        bytes memory data = abi.encode(evaluator, localDeadline, TERMS);
+        _authorizeApprovedFull(bytes32("e14"), ESCROW_AMOUNT, address(escrow), keccak256(data));
+        vm.prank(executor);
+        vault.executePayment(bytes32("e14"), AGENT, address(usdc), payTo, ESCROW_AMOUNT, address(escrow), data);
+        uint256 vaultBefore = vault.balanceOf(AGENT, address(usdc));
+
+        vm.prank(admin);
+        registry.setHookAllowed(address(escrow), false);
+
+        vm.warp(localDeadline + 1);
+        escrow.refundExpired(bytes32("e14"));
+        assertEq(vault.balanceOf(AGENT, address(usdc)), vaultBefore + ESCROW_AMOUNT);
+        assertEq(escrow.totalEscrowed(address(usdc)), 0);
+        assertEq(uint8(escrow.getEscrow(bytes32("e14")).status), uint8(AegoraEscrowHook.EscrowStatus.Refunded));
+    }
 }

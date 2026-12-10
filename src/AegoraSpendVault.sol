@@ -55,6 +55,7 @@ contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
     mapping(bytes32 agentId => mapping(address asset => uint256)) private _dailyLimits;
     mapping(bytes32 agentId => mapping(address asset => mapping(uint256 day => uint256))) private _spent;
     mapping(bytes32 agentId => bool) private _revokedAgents;
+    mapping(address hook => bool) private _hookSettled;
 
     constructor(address admin, address registry_, address paymentManager_) {
         if (admin == address(0) || registry_ == address(0) || paymentManager_ == address(0)) revert ZeroAddress();
@@ -156,17 +157,19 @@ contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
             if (hookReceived == 0) revert ZeroReceived();
             IAegoraSettlementHook(hook)
                 .onSettled(paymentId, workspaceId, agentId, payTo_, asset, hookReceived, hookData);
+            _hookSettled[hook] = true;
         }
 
         emit PaymentExecuted(paymentId, agentId, asset, payTo_, amount, hook, hookReceived);
     }
 
-    /// @notice Allowlisted hooks return funds here (escrow refunds). Deliberately does not reset daily spend.
+    /// @notice Hooks return funds here (escrow refunds). Allowlisted hooks, or hooks that have settled through this
+    ///         vault, may refund. Asset allowlisting is not checked on refunds (same as `withdraw`). Deliberately does
+    ///         not reset daily spend.
     /// @dev Not paused-gated: refunds must flow during an incident (gap 8).
     function refundFromHook(bytes32 agentId, address asset, uint256 amount) external nonReentrant {
-        if (!registry.isHookAllowed(msg.sender)) revert CallerNotHook(msg.sender);
+        if (!registry.isHookAllowed(msg.sender) && !_hookSettled[msg.sender]) revert CallerNotHook(msg.sender);
         if (amount == 0) revert ZeroAmount();
-        if (!registry.isAssetAllowed(asset)) revert AssetNotAllowed(asset);
         IAegoraRegistry.AgentRecord memory a = registry.getAgent(agentId);
         if (a.status == IAegoraRegistry.EntityStatus.None) revert UnknownAgent(agentId);
 
@@ -215,5 +218,9 @@ contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
 
     function isAgentRevokedLocally(bytes32 agentId) external view returns (bool) {
         return _revokedAgents[agentId];
+    }
+
+    function hasSettledViaHook(address hook) external view returns (bool) {
+        return _hookSettled[hook];
     }
 }

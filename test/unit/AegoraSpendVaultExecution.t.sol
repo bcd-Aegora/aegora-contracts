@@ -184,6 +184,58 @@ contract AegoraSpendVaultExecutionTest is ProtocolFixture {
         vault.refundFromHook(AGENT, address(usdc), 1);
     }
 
+    function test_refundFromDelistedSettledHookSucceeds() public {
+        bytes memory data = abi.encode(stranger, uint64(block.timestamp + 1 days), keccak256("t"));
+        _authorizeAutonomous(bytes32("rdh"), address(usdc), 25e6, address(hook), keccak256(data));
+        vm.prank(executor);
+        vault.executePayment(bytes32("rdh"), AGENT, address(usdc), payTo, 25e6, address(hook), data);
+        assertTrue(vault.hasSettledViaHook(address(hook)));
+        uint256 spentBefore = vault.spentToday(AGENT, address(usdc));
+        assertEq(vault.balanceOf(AGENT, address(usdc)), 1_975e6);
+
+        vm.prank(admin);
+        registry.setHookAllowed(address(hook), false);
+
+        vm.startPrank(address(hook));
+        usdc.mint(address(hook), 25e6);
+        usdc.approve(address(vault), 25e6);
+        vault.refundFromHook(AGENT, address(usdc), 25e6);
+        vm.stopPrank();
+
+        assertEq(vault.spentToday(AGENT, address(usdc)), spentBefore);
+        assertEq(vault.balanceOf(AGENT, address(usdc)), 2_000e6);
+    }
+
+    function test_refundFromNeverSettledHookReverts() public {
+        MockSettlementHook neverSettled = new MockSettlementHook();
+        vm.prank(admin);
+        registry.setHookAllowed(address(neverSettled), true);
+        vm.prank(admin);
+        registry.setHookAllowed(address(neverSettled), false);
+
+        vm.prank(address(neverSettled));
+        vm.expectRevert(abi.encodeWithSelector(AegoraSpendVault.CallerNotHook.selector, address(neverSettled)));
+        vault.refundFromHook(AGENT, address(usdc), 1);
+    }
+
+    function test_refundOfDelistedAssetSucceeds() public {
+        bytes memory data = abi.encode(stranger, uint64(block.timestamp + 1 days), keccak256("t"));
+        _authorizeAutonomous(bytes32("rda"), address(usdc), 20e6, address(hook), keccak256(data));
+        vm.prank(executor);
+        vault.executePayment(bytes32("rda"), AGENT, address(usdc), payTo, 20e6, address(hook), data);
+
+        vm.prank(admin);
+        registry.setAssetAllowed(address(usdc), false);
+
+        vm.startPrank(address(hook));
+        usdc.mint(address(hook), 20e6);
+        usdc.approve(address(vault), 20e6);
+        vault.refundFromHook(AGENT, address(usdc), 20e6);
+        vm.stopPrank();
+
+        assertEq(vault.balanceOf(AGENT, address(usdc)), 2_000e6);
+    }
+
     function test_feeOnTransferHookCountsReceivedAmount() public {
         FeeOnTransferToken fot = new FeeOnTransferToken(10);
         vm.prank(admin);
