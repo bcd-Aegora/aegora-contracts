@@ -132,6 +132,9 @@ contract DeploymentVerificationTest is Test {
         assertEq(vm.parseJsonUint(json, ".chainId"), 31337);
         assertGt(bytes(vm.parseJsonString(json, ".networkName")).length, 0);
         assertTrue(vm.parseJsonAddress(json, ".deployer") != address(0));
+        address settlementAsset = vm.parseJsonAddress(json, ".settlementAsset");
+        assertTrue(settlementAsset != address(0));
+        assertTrue(AegoraRegistry(_readAddress(manifestPath, "AegoraRegistry")).isAssetAllowed(settlementAsset));
 
         _assertContractAddress(json, "AegoraRegistry");
         _assertContractAddress(json, "AegoraEvidenceRegistry");
