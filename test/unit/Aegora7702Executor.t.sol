@@ -5,6 +5,7 @@ import {AegoraTestBase} from "../helpers/AegoraTestBase.sol";
 import {AegoraRegistry} from "../../src/AegoraRegistry.sol";
 import {IAegoraRegistry} from "../../src/interfaces/IAegoraRegistry.sol";
 import {Aegora7702Executor} from "../../src/accounts/Aegora7702Executor.sol";
+import {AegoraSpendVault} from "../../src/AegoraSpendVault.sol";
 import {MockERC20} from "../../script/mocks/MockERC20.sol";
 import {MockTarget} from "../mocks/MockTarget.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -73,10 +74,10 @@ contract Aegora7702ExecutorTest is AegoraTestBase {
     }
 
     function test_sessionKeyCanCallAllowedTarget() public {
-        _installSessionKey(address(target), MockTarget.bump.selector);
+        _installSessionKey(address(usdc), IERC20.transfer.selector);
         vm.prank(sessionKey);
-        account.execute(address(target), 0, abi.encodeWithSelector(MockTarget.bump.selector, 5));
-        assertEq(target.counter(), 5); // the call targets `target`, so target's own storage is bumped
+        account.execute(address(usdc), 0, abi.encodeCall(IERC20.transfer, (payTo, 5e6)));
+        assertEq(usdc.balanceOf(payTo), 5e6);
     }
 
     function test_onlySelfCanSetSessionKey() public {
@@ -86,19 +87,17 @@ contract Aegora7702ExecutorTest is AegoraTestBase {
     }
 
     function test_wrongTargetReverts() public {
-        _installSessionKey(address(target), MockTarget.bump.selector);
+        _installSessionKey(address(usdc), IERC20.transfer.selector);
         vm.prank(sessionKey);
         vm.expectRevert(abi.encodeWithSelector(Aegora7702Executor.TargetNotAllowed.selector, stranger));
-        account.execute(stranger, 0, abi.encodeWithSelector(MockTarget.bump.selector, 1));
+        account.execute(stranger, 0, abi.encodeCall(IERC20.transfer, (payTo, 1e6)));
     }
 
     function test_wrongSelectorReverts() public {
-        _installSessionKey(address(target), MockTarget.bump.selector);
+        _installSessionKey(address(usdc), IERC20.transfer.selector);
         vm.prank(sessionKey);
-        vm.expectRevert(
-            abi.encodeWithSelector(Aegora7702Executor.SelectorNotAllowed.selector, MockTarget.fail.selector)
-        );
-        account.execute(address(target), 0, abi.encodeWithSelector(MockTarget.fail.selector));
+        vm.expectRevert(abi.encodeWithSelector(Aegora7702Executor.SelectorNotAllowed.selector, IERC20.approve.selector));
+        account.execute(address(usdc), 0, abi.encodeCall(IERC20.approve, (payTo, 1e6)));
     }
 
     function test_erc20TransferRecipientAndCapsEnforced() public {
@@ -119,30 +118,48 @@ contract Aegora7702ExecutorTest is AegoraTestBase {
         vm.stopPrank();
     }
 
+    function test_erc20ApproveRecipientAndCapsEnforced() public {
+        _installSessionKey(address(usdc), IERC20.approve.selector);
+        vm.prank(sessionKey);
+        vm.expectRevert(abi.encodeWithSelector(Aegora7702Executor.RecipientNotAllowed.selector, stranger));
+        account.execute(address(usdc), 0, abi.encodeCall(IERC20.approve, (stranger, 1e6)));
+
+        vm.prank(sessionKey);
+        vm.expectRevert(abi.encodeWithSelector(Aegora7702Executor.TokenAmountExceeded.selector, 101e6));
+        account.execute(address(usdc), 0, abi.encodeCall(IERC20.approve, (payTo, 101e6)));
+
+        vm.startPrank(sessionKey);
+        account.execute(address(usdc), 0, abi.encodeCall(IERC20.approve, (payTo, 100e6)));
+        account.execute(address(usdc), 0, abi.encodeCall(IERC20.approve, (payTo, 100e6)));
+        vm.expectRevert(abi.encodeWithSelector(Aegora7702Executor.CumulativeCapExceeded.selector, 300e6));
+        account.execute(address(usdc), 0, abi.encodeCall(IERC20.approve, (payTo, 100e6)));
+        vm.stopPrank();
+    }
+
     function test_registryPauseKillSwitchStopsSessionKey() public {
-        _installSessionKey(address(target), MockTarget.bump.selector);
+        _installSessionKey(address(usdc), IERC20.transfer.selector);
         vm.prank(registrar);
         registry.setAgentStatus(AGENT, IAegoraRegistry.EntityStatus.Paused);
         vm.prank(sessionKey);
         vm.expectRevert(abi.encodeWithSelector(Aegora7702Executor.AgentNotActive.selector, AGENT));
-        account.execute(address(target), 0, abi.encodeWithSelector(MockTarget.bump.selector, 1));
+        account.execute(address(usdc), 0, abi.encodeCall(IERC20.transfer, (payTo, 1e6)));
     }
 
     function test_epochWipeRevokesEverySessionKey() public {
-        _installSessionKey(address(target), MockTarget.bump.selector);
+        _installSessionKey(address(usdc), IERC20.transfer.selector);
         vm.prank(owner);
         account.incrementSessionEpoch();
         vm.prank(sessionKey);
         vm.expectRevert(abi.encodeWithSelector(Aegora7702Executor.SessionInactive.selector, sessionKey));
-        account.execute(address(target), 0, abi.encodeWithSelector(MockTarget.bump.selector, 1));
+        account.execute(address(usdc), 0, abi.encodeCall(IERC20.transfer, (payTo, 1e6)));
     }
 
     function test_sessionOutsideWindowReverts() public {
-        _installSessionKey(address(target), MockTarget.bump.selector);
+        _installSessionKey(address(usdc), IERC20.transfer.selector);
         vm.warp(block.timestamp + 2 days);
         vm.prank(sessionKey);
         vm.expectRevert(abi.encodeWithSelector(Aegora7702Executor.SessionOutsideWindow.selector, sessionKey));
-        account.execute(address(target), 0, abi.encodeWithSelector(MockTarget.bump.selector, 1));
+        account.execute(address(usdc), 0, abi.encodeCall(IERC20.transfer, (payTo, 1e6)));
     }
 
     function test_sessionKeyCannotBatch() public {
@@ -174,12 +191,47 @@ contract Aegora7702ExecutorTest is AegoraTestBase {
     }
 
     function test_sessionKeyRejectsTransferFrom() public {
-        // transferFrom would bypass the recipient and token caps, so it cannot be configured.
         vm.prank(owner);
         vm.expectRevert(
             abi.encodeWithSelector(Aegora7702Executor.SelectorNotAllowed.selector, IERC20.transferFrom.selector)
         );
         account.setSessionKey(sessionKey, _config(address(usdc), IERC20.transferFrom.selector));
+    }
+
+    function test_sessionKeyRejectsUntrackedSelector() public {
+        bytes4 increaseAllowanceSelector = bytes4(keccak256("increaseAllowance(address,uint256)"));
+        vm.prank(owner);
+        vm.expectRevert(
+            abi.encodeWithSelector(Aegora7702Executor.SelectorNotAllowed.selector, increaseAllowanceSelector)
+        );
+        account.setSessionKey(sessionKey, _config(address(usdc), increaseAllowanceSelector));
+    }
+
+    function test_sessionKeyRejectsVaultExecutePaymentSelector() public {
+        bytes4 selector = AegoraSpendVault.executePayment.selector;
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(Aegora7702Executor.SelectorNotAllowed.selector, selector));
+        account.setSessionKey(sessionKey, _config(address(target), selector));
+    }
+
+    function test_legacyUnsupportedSelectorCannotSubstituteAgentId() public {
+        bytes4 selector = AegoraSpendVault.executePayment.selector;
+        _installSessionKey(address(usdc), IERC20.transfer.selector);
+
+        // Emulate an unsupported selector stored by the earlier implementation.
+        bytes32 selectorSlot = _sessionKeySelectorSlot(sessionKey);
+        uint256 currentWord = uint256(vm.load(owner, selectorSlot));
+        uint256 selectorMask = uint256(type(uint32).max) << 160;
+        uint256 updatedWord = (currentWord & ~selectorMask) | (uint256(uint32(selector)) << 160);
+        vm.store(owner, selectorSlot, bytes32(updatedWord));
+        assertEq(account.getSessionKey(sessionKey).selector, selector);
+
+        bytes memory callData = abi.encodeWithSelector(
+            selector, bytes32(0), keccak256("agent:buyer-2"), address(usdc), payTo, 1e6, address(0), bytes("")
+        );
+        vm.prank(sessionKey);
+        vm.expectRevert(abi.encodeWithSelector(Aegora7702Executor.SelectorNotAllowed.selector, selector));
+        account.execute(address(usdc), 0, callData);
     }
 
     function test_tokenSessionRequiresRecipient() public {
@@ -192,12 +244,12 @@ contract Aegora7702ExecutorTest is AegoraTestBase {
     }
 
     function test_revokedPolicyBlocksSessionKey() public {
-        _installSessionKey(address(target), MockTarget.bump.selector);
+        _installSessionKey(address(usdc), IERC20.transfer.selector);
         vm.prank(registrar);
         registry.revokePolicy(AGENT);
         vm.prank(sessionKey);
         vm.expectRevert(abi.encodeWithSelector(Aegora7702Executor.PolicyNotActive.selector, AGENT));
-        account.execute(address(target), 0, abi.encodeWithSelector(MockTarget.bump.selector, 1));
+        account.execute(address(usdc), 0, abi.encodeCall(IERC20.transfer, (payTo, 1e6)));
     }
 
     function _nativeSessionConfig(uint256 perCall, uint256 cumulative)
@@ -205,7 +257,8 @@ contract Aegora7702ExecutorTest is AegoraTestBase {
         view
         returns (Aegora7702Executor.SessionKeyConfig memory c)
     {
-        c = _config(address(target), MockTarget.bump.selector);
+        c = _config(address(target), bytes4(0));
+        c.allowedRecipient = address(target);
         c.maxNativeValuePerCall = perCall;
         c.maxCumulativeNativeValue = cumulative;
     }
@@ -214,7 +267,7 @@ contract Aegora7702ExecutorTest is AegoraTestBase {
         vm.deal(owner, 10 ether);
         vm.prank(owner);
         account.setSessionKey(sessionKey, _nativeSessionConfig(1 ether, 2 ether));
-        bytes memory data = abi.encodeWithSelector(MockTarget.bump.selector, 1);
+        bytes memory data = bytes("");
         vm.startPrank(sessionKey);
         account.execute(address(target), 1 ether, data);
         account.execute(address(target), 1 ether, data);
@@ -223,16 +276,34 @@ contract Aegora7702ExecutorTest is AegoraTestBase {
         vm.stopPrank();
     }
 
+    function test_sessionNativePerCallCap() public {
+        vm.deal(owner, 10 ether);
+        vm.prank(owner);
+        account.setSessionKey(sessionKey, _nativeSessionConfig(1 ether, 2 ether));
+        vm.prank(sessionKey);
+        vm.expectRevert(abi.encodeWithSelector(Aegora7702Executor.NativeValueExceeded.selector, 1 ether + 1));
+        account.execute(address(target), 1 ether + 1, bytes(""));
+    }
+
+    function test_nativeSessionRejectsCalldata() public {
+        _installNativeSessionKey(address(target));
+        vm.prank(sessionKey);
+        vm.expectRevert(abi.encodeWithSelector(Aegora7702Executor.SelectorNotAllowed.selector, bytes4(0)));
+        account.execute(address(target), 0, abi.encodePacked(bytes4(0)));
+    }
+
     function test_sessionNativeCapRollsBackOnFailedCall() public {
         vm.deal(owner, 10 ether);
+        RevertingNativeRecipient recipient = new RevertingNativeRecipient();
         Aegora7702Executor.SessionKeyConfig memory c = _nativeSessionConfig(1 ether, 5 ether);
-        c.selector = MockTarget.fail.selector;
+        c.target = address(recipient);
+        c.allowedRecipient = address(recipient);
         vm.prank(owner);
         account.setSessionKey(sessionKey, c);
         bytes memory reason = abi.encodeWithSignature("Error(string)", "MockTarget: fail");
         vm.prank(sessionKey);
         vm.expectRevert(abi.encodeWithSelector(Aegora7702Executor.CallFailed.selector, reason));
-        account.execute(address(target), 1 ether, abi.encodeWithSelector(MockTarget.fail.selector));
+        account.execute(address(recipient), 1 ether, bytes(""));
         assertEq(account.getSessionKey(sessionKey).cumulativeNativeSpent, 0);
     }
 
@@ -240,7 +311,7 @@ contract Aegora7702ExecutorTest is AegoraTestBase {
         vm.deal(owner, 10 ether);
         vm.prank(owner);
         account.setSessionKey(sessionKey, _nativeSessionConfig(1 ether, 2 ether));
-        bytes memory data = abi.encodeWithSelector(MockTarget.bump.selector, 1);
+        bytes memory data = bytes("");
         vm.startPrank(sessionKey);
         account.execute(address(target), 1 ether, data);
         account.execute(address(target), 1 ether, data);
@@ -264,7 +335,7 @@ contract Aegora7702ExecutorTest is AegoraTestBase {
 
     function test_ownerNotCappedByCumulativeNative() public {
         vm.deal(owner, 10 ether);
-        _installSessionKey(address(target), MockTarget.bump.selector);
+        _installSessionKey(address(usdc), IERC20.transfer.selector);
         vm.prank(owner);
         account.execute(address(target), 5 ether, abi.encodeWithSelector(MockTarget.bump.selector, 1));
         assertEq(target.counter(), 1);
@@ -276,7 +347,7 @@ contract Aegora7702ExecutorTest is AegoraTestBase {
 
         Aegora7702Executor.SessionKeyConfig memory c = _nativeSessionConfig(1 ether, 1.5 ether);
         c.target = address(reentrant);
-        c.selector = ReentrantNativeTarget.reenter.selector;
+        c.allowedRecipient = address(reentrant);
         vm.prank(owner);
         account.setSessionKey(address(reentrant), c);
 
@@ -285,6 +356,21 @@ contract Aegora7702ExecutorTest is AegoraTestBase {
         reentrant.trigger(1 ether);
         assertTrue(reentrant.reentrantReverted());
         assertEq(account.getSessionKey(address(reentrant)).cumulativeNativeSpent, 1 ether);
+    }
+
+    function _installNativeSessionKey(address nativeRecipient) internal {
+        Aegora7702Executor.SessionKeyConfig memory c = _nativeSessionConfig(1 ether, 2 ether);
+        c.target = nativeRecipient;
+        c.allowedRecipient = nativeRecipient;
+        vm.prank(owner);
+        account.setSessionKey(sessionKey, c);
+    }
+
+    function _sessionKeySelectorSlot(address key) internal pure returns (bytes32) {
+        bytes32 namespaceSlot =
+            keccak256(abi.encode(uint256(keccak256("aegora.storage.7702Executor.v1")) - 1)) & ~bytes32(uint256(0xff));
+        bytes32 mappingSlot = keccak256(abi.encode(key, uint256(namespaceSlot) + 1));
+        return bytes32(uint256(mappingSlot) + 3);
     }
 }
 
@@ -298,13 +384,13 @@ contract ReentrantNativeTarget {
     }
 
     function trigger(uint256 value) external {
-        ACCOUNT.execute(address(this), value, abi.encodeWithSelector(this.reenter.selector));
+        ACCOUNT.execute(address(this), value, bytes(""));
     }
 
-    function reenter() external payable {
+    receive() external payable {
         if (!entered) {
             entered = true;
-            try ACCOUNT.execute(address(this), msg.value, abi.encodeWithSelector(this.reenter.selector)) {}
+            try ACCOUNT.execute(address(this), msg.value, bytes("")) {}
             catch (bytes memory reason) {
                 bytes4 sel;
                 assembly {
@@ -315,5 +401,11 @@ contract ReentrantNativeTarget {
                 }
             }
         }
+    }
+}
+
+contract RevertingNativeRecipient {
+    receive() external payable {
+        revert("MockTarget: fail");
     }
 }
