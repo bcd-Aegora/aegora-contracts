@@ -43,7 +43,7 @@ sequenceDiagram
     API->>Ev: anchorReceipt(paymentId, receiptHash)
 ```
 
-`anchorReceipt` happens only when `EVIDENCE_ANCHOR_MODE=rpc-v2`.
+`anchorReceipt` happens only when `EVIDENCE_ANCHOR_MODE=rpc-v2`. With `rpc-v2-batch`, receipts wait until `POST /v1/receipts/anchor-batch` anchors them together under one Merkle root (`anchorReceiptBatch`), and `GET /v1/receipts/{id}/proof` returns the proof for one receipt. Batching has not been run on Base Sepolia.
 
 ## What runs where
 
@@ -69,7 +69,6 @@ State these plainly if asked.
 
 | Feature | State |
 | --- | --- |
-| Merkle batch receipts (`anchorReceiptBatch`) | Contract and backend tree builder exist and are tested; the app anchors one receipt at a time |
 | Escrow (`AegoraEscrowHook`) | Tested; the app never sets a hook |
 | EIP-7702 session keys (`Aegora7702Executor`) | Tested; not called by the app |
 | ERC-7579 module (`AegoraPolicyModule`) | Tested; not called by the app |
