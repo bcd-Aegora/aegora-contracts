@@ -34,6 +34,23 @@ This document is for a **human operator** only. It describes how to deploy Aegor
 
 ---
 
+## Replacing only `Aegora7702Executor`
+
+Do not rerun `DeployProtocolV2` to replace one contract: its salted deployments revert where a contract already exists. The executor has no constructor arguments and no roles, so any funded testnet wallet can deploy it:
+
+```powershell
+forge create src/accounts/Aegora7702Executor.sol:Aegora7702Executor `
+  --rpc-url base_sepolia --interactive --broadcast --verify
+```
+
+Enter the key at the prompt, not on the command line. Then:
+
+1. Put the new address in `deployments/baseSepolia-84532.json` and add a row to the replacements table in [`deployments/README.md`](../deployments/README.md).
+2. Run `VerifyDeployment` against that manifest.
+3. Each account delegated to the old executor delegates to the new one, then calls `incrementSessionEpoch()`. Session key storage carries over between the two.
+
+---
+
 ## Preconditions
 
 1. Repository: `aegora-contracts` on the approved branch (typically `main` after merge of `feat/protocol-v2`).

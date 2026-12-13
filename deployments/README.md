@@ -11,6 +11,16 @@ Manifests record deterministic contract addresses, role grants, and allowlists a
 
 Transaction hashes are **not** stored in the manifest; they live under Foundry’s `broadcast/` logs for that run (plan gap 9).
 
+### Base Sepolia replacements
+
+A contract replaced on its own with `forge create` leaves no `broadcast/` log and does not change the manifest's `deployedAt`, so record it here.
+
+| Date | Contract | Address | Transaction | Commit |
+| --- | --- | --- | --- | --- |
+| 2026-12-13 | `Aegora7702Executor` | `0xe6231C756a0E613A4aD3822B0392986d1f7ab1F5` | `0xab4966cda73b3512b336cf33b20ff9c5ae4c3159ba88fd21804f14d1ad1bbfd8` | `49c1436` |
+
+The previous executor (`0x2CBA4CCE8501300F58275E1F8f0aD5f82230a068`, commit `3b387e3`) accepts session key selectors that the current code rejects. Do not delegate to it.
+
 The legacy `hardhat-31337.json` manifest belongs to Protocol V1.
 
 ## Schema v2 fields
