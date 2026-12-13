@@ -6,12 +6,9 @@
 
 Solidity Protocol V2: seven non-upgradeable contracts, Foundry tests, Slither gates, ABI exports, and deployment manifests.
 
-**System PRD/ADRs:** https://github.com/bcd-Aegora/aegora-docs  
-**On-chain V2 ADR:** [`../aegora-docs/adr/0014-onchain-protocol-v2.md`](../aegora-docs/adr/0014-onchain-protocol-v2.md)  
-**V2 spec:** [`../aegora-docs/specs/2026-12-09-onchain-protocol-v2-design.md`](../aegora-docs/specs/2026-12-09-onchain-protocol-v2-design.md)  
-**Architecture (this repo):** [ARCHITECTURE.md](ARCHITECTURE.md)
+[Product docs](https://github.com/bcd-Aegora/aegora-docs) · [Protocol V2 ADR](https://github.com/bcd-Aegora/aegora-docs/blob/main/adr/0014-onchain-protocol-v2.md) · [V2 design](https://github.com/bcd-Aegora/aegora-docs/blob/main/specs/2026-12-09-onchain-protocol-v2-design.md) · [Contract architecture](ARCHITECTURE.md)
 
-These contracts are **unaudited** and **not production-ready**. No Base Sepolia deployment is claimed from this repository unless a human-approved manifest is committed per the runbook.
+The [Base Sepolia deployment manifest](deployments/baseSepolia-84532.json) records Protocol V2 on testnet (chain ID 84532). It includes contract addresses and role grants for backend integration. The contracts are unaudited and intended for testnet use. See the [deployment runbook](docs/BASE_SEPOLIA_DEPLOY.md) for operator verification.
 
 ## V2 runtime contracts
 
@@ -27,7 +24,7 @@ These contracts are **unaudited** and **not production-ready**. No Base Sepolia 
 
 A policy hash alone does **not** enforce spending. Settlement requires an authorized `PaymentManager` consumption and role-separated keys (see spec §3).
 
-V1 ABIs remain under `artifacts-export/` for backend compatibility until Sub-Project 2; V2 ABIs are under `artifacts-export/v2/`.
+Integrators use [V2 ABIs](artifacts-export/v2) together with a [schema V2 deployment manifest](deployments/README.md). Legacy V1 ABI exports remain in the parent directory for the backend's V1 adapters.
 
 ## Prerequisites
 

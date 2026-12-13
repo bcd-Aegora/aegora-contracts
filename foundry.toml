@@ -26,7 +26,9 @@ local = "http://127.0.0.1:8545"
 base_sepolia = "${BASE_SEPOLIA_RPC_URL}"
 
 [etherscan]
-base_sepolia = { key = "${BASESCAN_API_KEY}", url = "https://api-sepolia.basescan.org/api" }
+# Etherscan API V2: one etherscan.io key serves every supported chain, selected by chainid.
+# The per-chain V1 endpoints (api-sepolia.basescan.org) were deprecated on 2025-08-15.
+base_sepolia = { key = "${BASESCAN_API_KEY}", chain = 84532, url = "https://api.etherscan.io/v2/api?chainid=84532" }
 
 [profile.ci.fuzz]
 runs = 1000

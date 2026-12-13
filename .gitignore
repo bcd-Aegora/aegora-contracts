@@ -12,5 +12,7 @@ typechain-types/
 
 # Foundry
 out/
-broadcast/*/31337/
+# Run logs stay local (docs/BASE_SEPOLIA_DEPLOY.md); submodules already pin library versions.
+broadcast/
+foundry.lock
 deployments/anvil-31337.json
