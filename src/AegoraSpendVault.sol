@@ -68,16 +68,20 @@ contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
         _grantRole(DEFAULT_ADMIN_ROLE, admin);
     }
 
+    /// @notice Emergency stop. PAUSER_ROLE only.
     function pause() external onlyRole(PAUSER_ROLE) {
         _pause();
     }
 
+    /// @notice Lifts the emergency stop. PAUSER_ROLE only.
     function unpause() external onlyRole(PAUSER_ROLE) {
         _unpause();
     }
 
     // ------------------------------------------------------------ funding
 
+    /// @notice Adds funds to an agent's balance. Anyone may fund a registered agent that is not revoked.
+    /// @dev Credits the amount actually received, so fee-on-transfer tokens cannot inflate a balance.
     function deposit(bytes32 agentId, address asset, uint256 amount) external whenNotPaused nonReentrant {
         if (amount == 0) revert ZeroAmount();
         if (!registry.isAssetAllowed(asset)) revert AssetNotAllowed(asset);
@@ -106,6 +110,8 @@ contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
         emit AssetDepositCapSet(asset, cap);
     }
 
+    /// @notice Caps what an agent can spend per UTC day in one asset. FUND_MANAGER_ROLE only.
+    /// @dev The default is zero, so an agent cannot spend until a limit is set.
     function setDailyLimit(bytes32 agentId, address asset, uint256 limit) external onlyRole(FUND_MANAGER_ROLE) {
         if (!registry.isAssetAllowed(asset)) revert AssetNotAllowed(asset);
         _requireUsableAgent(agentId);
@@ -115,6 +121,7 @@ contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
 
     // ------------------------------------------------------------ treasury
 
+    /// @notice Returns an agent's unspent balance to `to`. FUND_MANAGER_ROLE only.
     /// @dev Works while paused and for revoked agents so the treasury can always recover funds (spec §4.4).
     function withdraw(bytes32 agentId, address asset, address to, uint256 amount)
         external
@@ -131,6 +138,7 @@ contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
         emit Withdrawn(agentId, asset, to, amount);
     }
 
+    /// @notice Permanently stops an agent spending from this vault. PAUSER_ROLE only.
     /// @dev Never paused-gated (gap 8). Permanent local kill switch, effective even if Registry sync lags.
     function revokeAgent(bytes32 agentId) external onlyRole(PAUSER_ROLE) {
         if (_revokedAgents[agentId]) revert AlreadyRevokedLocally(agentId);
@@ -140,6 +148,9 @@ contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
 
     // ------------------------------------------------------------ execution
 
+    /// @notice Pays out of an agent's balance for an authorized payment. EXECUTOR_ROLE only.
+    /// @dev Needs enough balance, room under the daily limit and a successful `consume`. With a hook, the
+    ///      money goes to the hook (for example escrow) instead of straight to `payTo_`.
     /// @dev Effects before interactions. PaymentManager.consume is the authorization gate: if it reverts, the
     ///      whole call reverts and no balance or counter changes persist.
     // slither-disable-next-line reentrancy-benign: `_hookSettled` is written after `consume` and `onSettled`. Safe because executePayment is nonReentrant, both callees are trusted (PaymentManager, allowlisted hook), and any revert rolls the flag back. test_refundFromDelistedSettledHookSucceeds in AegoraSpendVaultExecution.t.sol
@@ -228,30 +239,37 @@ contract AegoraSpendVault is AccessControl, Pausable, ReentrancyGuard {
 
     // ------------------------------------------------------------ views
 
+    /// @notice Unspent funds held for an agent, in the asset's base units.
     function balanceOf(bytes32 agentId, address asset) external view returns (uint256) {
         return _balances[agentId][asset];
     }
 
+    /// @notice The agent's daily cap for an asset.
     function dailyLimitOf(bytes32 agentId, address asset) external view returns (uint256) {
         return _dailyLimits[agentId][asset];
     }
 
+    /// @notice How much of today's (UTC) cap has been used.
     function spentToday(bytes32 agentId, address asset) external view returns (uint256) {
         return _spent[agentId][asset][block.timestamp / 1 days];
     }
 
+    /// @notice Whether the vault's own kill switch is set for this agent.
     function isAgentRevokedLocally(bytes32 agentId) external view returns (bool) {
         return _revokedAgents[agentId];
     }
 
+    /// @notice Whether a hook has ever settled here, which lets it keep refunding.
     function hasSettledViaHook(address hook) external view returns (bool) {
         return _hookSettled[hook];
     }
 
+    /// @notice The vault-wide deposit cap for an asset. Zero means no cap.
     function assetDepositCapOf(address asset) external view returns (uint256) {
         return _assetDepositCaps[asset];
     }
 
+    /// @notice The sum of all agent balances the vault holds for an asset.
     function totalAccountedOf(address asset) external view returns (uint256) {
         return _totalAccounted[asset];
     }

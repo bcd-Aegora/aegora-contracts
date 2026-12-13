@@ -85,16 +85,22 @@ contract AegoraPaymentManager is AccessControl, Pausable, EIP712, IAegoraPayment
         _grantRole(DEFAULT_ADMIN_ROLE, admin);
     }
 
+    /// @notice Emergency stop. PAUSER_ROLE only.
     function pause() external onlyRole(PAUSER_ROLE) {
         _pause();
     }
 
+    /// @notice Lifts the emergency stop. PAUSER_ROLE only.
     function unpause() external onlyRole(PAUSER_ROLE) {
         _unpause();
     }
 
     // ------------------------------------------------------------ authorize
 
+    /// @notice Step 1 of a payment: records an authorization for exactly these terms. AUTHORIZER_ROLE only.
+    /// @dev Above the agent's autonomous limit, or when `requiresApproval` is set, the workspace threshold of
+    ///      approver signatures is checked here on chain. Otherwise no signatures may be passed.
+    ///      Moves no money: the SpendVault does that later through `consume`.
     function authorize(AuthorizationParams calldata p, bytes[] calldata approverSignatures)
         external
         onlyRole(AUTHORIZER_ROLE)
@@ -130,6 +136,7 @@ contract AegoraPaymentManager is AccessControl, Pausable, EIP712, IAegoraPayment
         _recordAuthorization(p, approverCount);
     }
 
+    /// @dev Checks inputs, live Registry state and the hard limit, and decides whether signatures are needed.
     function _validateAuthorizeParams(AuthorizationParams calldata p) internal view returns (bool mustVerify) {
         if (p.paymentId == bytes32(0) || p.workspaceId == bytes32(0) || p.agentId == bytes32(0)) {
             revert ZeroId();
@@ -164,6 +171,7 @@ contract AegoraPaymentManager is AccessControl, Pausable, EIP712, IAegoraPayment
         mustVerify = p.requiresApproval || p.amountBaseUnits > limit.autonomousLimitBaseUnits;
     }
 
+    /// @dev Stores the authorization with the current chain id and emits it for indexers.
     function _recordAuthorization(AuthorizationParams calldata p, uint8 approverCount) internal {
         _authorizations[p.paymentId] = Authorization({
             status: AuthStatus.Authorized,
@@ -207,6 +215,8 @@ contract AegoraPaymentManager is AccessControl, Pausable, EIP712, IAegoraPayment
 
     // ------------------------------------------------------------ EIP-712 approvals
 
+    /// @notice The EIP-712 digest an approver signs. It covers the recipient, asset, amount and policy, so a
+    ///         signature cannot be reused for different terms, another chain or another deployment.
     function hashPaymentApproval(AuthorizationParams calldata p) public view returns (bytes32) {
         return _hashTypedDataV4(
             keccak256(
@@ -275,6 +285,9 @@ contract AegoraPaymentManager is AccessControl, Pausable, EIP712, IAegoraPayment
 
     // ------------------------------------------------------------ consume / revoke
 
+    /// @notice Step 2: uses up an authorization, once. SETTLER_ROLE only (the SpendVault).
+    /// @dev Reverts if the terms differ from what was authorized, if it expired, or if the agent, provider,
+    ///      policy, asset or hook stopped being valid since `authorize`.
     function consume(
         bytes32 paymentId,
         bytes32 agentId,
@@ -311,6 +324,7 @@ contract AegoraPaymentManager is AccessControl, Pausable, EIP712, IAegoraPayment
         emit AuthorizationConsumed(paymentId, msg.sender, a.consumedAt);
     }
 
+    /// @notice Cancels an unused authorization. AUTHORIZER_ROLE or PAUSER_ROLE.
     /// @dev Never paused-gated so the kill switch works during an incident (gap 8).
     function revoke(bytes32 paymentId) external {
         if (!hasRole(AUTHORIZER_ROLE, msg.sender) && !hasRole(PAUSER_ROLE, msg.sender)) revert NoRevokeRole();
@@ -322,6 +336,7 @@ contract AegoraPaymentManager is AccessControl, Pausable, EIP712, IAegoraPayment
 
     // ------------------------------------------------------------ views
 
+    /// @notice The stored record for a payment id. Status `None` means it was never authorized.
     function getAuthorization(bytes32 paymentId) external view returns (Authorization memory) {
         return _authorizations[paymentId];
     }
