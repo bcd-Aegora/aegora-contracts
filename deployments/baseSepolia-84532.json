@@ -1,7 +1,7 @@
 {
   "chainId": 84532,
   "contracts": {
-    "Aegora7702Executor": "0x2CBA4CCE8501300F58275E1F8f0aD5f82230a068",
+    "Aegora7702Executor": "0xe6231C756a0E613A4aD3822B0392986d1f7ab1F5",
     "AegoraEscrowHook": "0xC8E7EA9a58A4C7988A34d5785c2F1C2c62C465C9",
     "AegoraEvidenceRegistry": "0x5c0b780FCc20B49304EA01d9e63C29E9672BA9D0",
     "AegoraPaymentManager": "0xDc219a753D5c58EC877E19eC835FcF4fE2d6B3c8",
