@@ -20,6 +20,7 @@ Transaction hashes are **not** stored in the manifest; they live under Foundry�
 | `networkName` | `string` | `anvil` or `baseSepolia`. |
 | `deployer` | `address` | Broadcast sender at deploy time. |
 | `deployedAt` | `uint` | `block.timestamp` when the manifest was written. |
+| `settlementAsset` | `address` | Primary allowlisted settlement asset; local deployments use mUSDC and Base Sepolia uses USDC. |
 | `contracts` | `object` | Addresses: `AegoraRegistry`, `AegoraEvidenceRegistry`, `AegoraPaymentManager`, `AegoraSpendVault`, `AegoraEscrowHook`, `Aegora7702Executor`, `AegoraPolicyModule`, `TimelockController` (holds `DEFAULT_ADMIN_ROLE`). |
 | `roles` | `object` | Per-contract role holders (e.g. `AegoraPaymentManager.SETTLER_ROLE` must equal `AegoraSpendVault`). |
 
@@ -32,6 +33,7 @@ Example shape (addresses illustrative):
   "networkName": "anvil",
   "deployer": "0x…",
   "deployedAt": 1,
+  "settlementAsset": "0x…",
   "contracts": {
     "AegoraRegistry": "0x…",
     "AegoraEvidenceRegistry": "0x…",
@@ -52,7 +54,7 @@ Example shape (addresses illustrative):
 }
 ```
 
-Local mocks (`MockERC20` mUSDC / mEURC) are deployed on Anvil by the script but are not required manifest entries; asset allowlisting is set on `AegoraRegistry` during deploy.
+Local mocks (`MockERC20` mUSDC / mEURC) are deployed on Anvil by the script; `settlementAsset` identifies mUSDC for Backend adapters. Asset allowlisting is set on `AegoraRegistry` during deploy.
 
 ## Verify
 

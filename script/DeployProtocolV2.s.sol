@@ -56,6 +56,7 @@ contract DeployProtocolV2 is Script {
         _assertSeparation(r);
 
         (string memory networkName, bool isLocal) = _network();
+        address settlementAsset;
 
         vm.startBroadcast(deployerKey);
 
@@ -94,9 +95,11 @@ contract DeployProtocolV2 is Script {
         if (isLocal) {
             MockERC20 usdc = new MockERC20("Mock USDC", "mUSDC", 6);
             MockERC20 eurc = new MockERC20("Mock EURC", "mEURC", 6);
+            settlementAsset = address(usdc);
             registry.setAssetAllowed(address(usdc), true);
             registry.setAssetAllowed(address(eurc), true);
         } else {
+            settlementAsset = BASE_SEPOLIA_USDC;
             registry.setAssetAllowed(BASE_SEPOLIA_USDC, true);
         }
 
@@ -109,7 +112,18 @@ contract DeployProtocolV2 is Script {
         vm.stopBroadcast();
 
         manifestPath = _writeManifest(
-            networkName, deployer, r, registry, evidence, pm, vault, escrow, executorImpl, module, timelock
+            networkName,
+            deployer,
+            settlementAsset,
+            r,
+            registry,
+            evidence,
+            pm,
+            vault,
+            escrow,
+            executorImpl,
+            module,
+            timelock
         );
     }
 
@@ -159,6 +173,7 @@ contract DeployProtocolV2 is Script {
     function _writeManifest(
         string memory networkName,
         address deployer,
+        address settlementAsset,
         Roles memory r,
         AegoraRegistry registry,
         AegoraEvidenceRegistry evidence,
@@ -219,6 +234,7 @@ contract DeployProtocolV2 is Script {
         vm.serializeUint(root, "chainId", block.chainid);
         vm.serializeString(root, "networkName", networkName);
         vm.serializeAddress(root, "deployer", deployer);
+        vm.serializeAddress(root, "settlementAsset", settlementAsset);
         vm.serializeUint(root, "deployedAt", block.timestamp);
         // serializeString parses object-shaped JSON strings into nested objects (see Foundry serializeJson docs).
         vm.serializeString(root, "contracts", contractsJson);

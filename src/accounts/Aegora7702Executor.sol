@@ -5,8 +5,8 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IAegoraRegistry} from "../interfaces/IAegoraRegistry.sol";
 
 /// @notice Code installed on a delegating EOA via EIP-7702. Owner self-calls administer session keys.
-///         Session keys may call exactly one configured target/selector, under value, recipient and
-///         cumulative token caps, and only while the Registry agent is Active with an active policy.
+///         Session keys may make a configured ERC-20 transfer/approval or native value-only call, subject to
+///         value, recipient and cumulative token caps, and only while the Registry agent and policy are active.
 /// @dev Non-upgradeable. No constructor state and no immutables: the code is copied to the EOA.
 contract Aegora7702Executor {
     /// @dev ERC-7201 namespace. `forge test` verifies the slot against the formula (Task 11, Step 2).
@@ -106,10 +106,9 @@ contract Aegora7702Executor {
         if (c.registry == address(0)) revert ZeroAddress();
         if (c.target == address(0)) revert ZeroAddress();
         if (c.target == address(this)) revert InvalidKey();
-        // transferFrom moves tokens from a third party and its argument layout differs from transfer/approve,
-        // so the per-call caps cannot be enforced on it. Fail closed at configuration time.
-        if (c.selector == IERC20.transferFrom.selector) revert SelectorNotAllowed(c.selector);
         bool tokenSelector = c.selector == IERC20.transfer.selector || c.selector == IERC20.approve.selector;
+        bool nativeTransfer = c.selector == bytes4(0);
+        if (!tokenSelector && !nativeTransfer) revert SelectorNotAllowed(c.selector);
         if (tokenSelector && c.allowedRecipient == address(0)) revert ZeroAddress();
         if (c.validAfter >= c.validUntil || c.validUntil <= block.timestamp) revert InvalidWindow();
         if (c.maxCumulativeNativeValue < c.maxNativeValuePerCall) revert InvalidNativeCap();
@@ -179,9 +178,17 @@ contract Aegora7702Executor {
         if (!k.active || k.epoch != s.sessionEpoch) revert SessionInactive(key);
         if (block.timestamp < k.validAfter || block.timestamp > k.validUntil) revert SessionOutsideWindow(key);
         if (target != k.target) revert TargetNotAllowed(target);
-        if (data.length < 4) revert SelectorNotAllowed(bytes4(0));
-        bytes4 sel = bytes4(data[:4]);
+        bytes4 sel;
+        if (data.length == 0) {
+            sel = bytes4(0);
+        } else {
+            if (data.length < 4) revert SelectorNotAllowed(bytes4(0));
+            sel = bytes4(data[:4]);
+        }
         if (sel != k.selector) revert SelectorNotAllowed(sel);
+        bool tokenSelector = sel == IERC20.transfer.selector || sel == IERC20.approve.selector;
+        if (!tokenSelector && sel != bytes4(0)) revert SelectorNotAllowed(sel);
+        if (sel == bytes4(0) && data.length != 0) revert SelectorNotAllowed(sel);
         if (value > k.maxNativeValuePerCall) revert NativeValueExceeded(value);
         uint256 nextNative = k.cumulativeNativeSpent + value;
         if (nextNative > k.maxCumulativeNativeValue) revert CumulativeNativeExceeded(nextNative);
@@ -191,7 +198,7 @@ contract Aegora7702Executor {
         if (a.status != IAegoraRegistry.EntityStatus.Active) revert AgentNotActive(k.agentId);
         if (!IAegoraRegistry(k.registry).isPolicyActive(k.agentId)) revert PolicyNotActive(k.agentId);
 
-        if (sel == IERC20.transfer.selector || sel == IERC20.approve.selector) {
+        if (tokenSelector) {
             if (data.length < 68) revert MalformedTokenCall();
             (address to, uint256 amount) = abi.decode(data[4:], (address, uint256));
             if (to != k.allowedRecipient) revert RecipientNotAllowed(to);
