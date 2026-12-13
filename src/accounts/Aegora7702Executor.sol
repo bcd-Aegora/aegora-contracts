@@ -101,6 +101,7 @@ contract Aegora7702Executor {
 
     // ------------------------------------------------------------ owner administration
 
+    /// @notice Gives a key permission for one kind of call, with limits and a time window. Account owner only.
     function setSessionKey(address key, SessionKeyConfig calldata c) external onlySelf {
         if (key == address(0) || key == address(this)) revert InvalidKey();
         if (c.registry == address(0)) revert ZeroAddress();
@@ -133,11 +134,13 @@ contract Aegora7702Executor {
         emit SessionKeySet(key, c.agentId, c.target, c.selector);
     }
 
+    /// @notice Disables one session key. Account owner only.
     function revokeSessionKey(address key) external onlySelf {
         _s().sessionKeys[key].active = false;
         emit SessionKeyRevoked(key);
     }
 
+    /// @notice Disables every session key at once. Account owner only.
     function incrementSessionEpoch() external onlySelf {
         Storage storage s = _s();
         s.sessionEpoch += 1;
@@ -162,16 +165,19 @@ contract Aegora7702Executor {
         }
     }
 
+    /// @notice A session key's limits and how much it has used.
     function getSessionKey(address key) external view returns (SessionKey memory) {
         return _s().sessionKeys[key];
     }
 
+    /// @notice Keys created in an earlier epoch are dead.
     function sessionEpoch() external view returns (uint64) {
         return _s().sessionEpoch;
     }
 
     // ------------------------------------------------------------ internal
 
+    /// @dev Enforces the window, target, function, recipient, caps and live agent and policy status.
     function _validateSessionCall(address key, address target, uint256 value, bytes calldata data) internal {
         Storage storage s = _s();
         SessionKey storage k = s.sessionKeys[key];

@@ -52,14 +52,18 @@ contract AegoraEvidenceRegistry is AccessControl, Pausable {
         _grantRole(DEFAULT_ADMIN_ROLE, admin);
     }
 
+    /// @notice Emergency stop. PAUSER_ROLE only.
     function pause() external onlyRole(PAUSER_ROLE) {
         _pause();
     }
 
+    /// @notice Lifts the emergency stop. PAUSER_ROLE only.
     function unpause() external onlyRole(PAUSER_ROLE) {
         _unpause();
     }
 
+    /// @notice Records one payment's receipt hash, once. EVIDENCE_ANCHOR_ROLE only.
+    /// @dev Only the hash goes on chain. Anyone holding the receipt can recompute it and compare.
     function anchorReceipt(bytes32 paymentId, bytes32 receiptHash)
         external
         onlyRole(EVIDENCE_ANCHOR_ROLE)
@@ -75,6 +79,8 @@ contract AegoraEvidenceRegistry is AccessControl, Pausable {
         emit ReceiptAnchored(paymentId, receiptHash, msg.sender);
     }
 
+    /// @notice Records many receipts as one Merkle root. EVIDENCE_ANCHOR_ROLE only.
+    /// @dev Costs about the same however many receipts the batch holds.
     function anchorReceiptBatch(
         bytes32 batchId,
         bytes32 workspaceId,
@@ -118,10 +124,12 @@ contract AegoraEvidenceRegistry is AccessControl, Pausable {
         return MerkleProof.verifyCalldata(proof, b.merkleRoot, computeReceiptLeaf(paymentId, receiptHash));
     }
 
+    /// @notice The anchored receipt for a payment, with when and who anchored it.
     function getReceipt(bytes32 paymentId) external view returns (Receipt memory) {
         return _receipts[paymentId];
     }
 
+    /// @notice The anchored batch record.
     function getBatch(bytes32 batchId) external view returns (ReceiptBatch memory) {
         return _batches[batchId];
     }

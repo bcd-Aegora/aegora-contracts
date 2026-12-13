@@ -6,7 +6,7 @@
 
 Solidity Protocol V2: seven non-upgradeable contracts, Foundry tests, Slither gates, ABI exports, and deployment manifests.
 
-[Product docs](https://github.com/bcd-Aegora/aegora-docs) · [Protocol V2 ADR](https://github.com/bcd-Aegora/aegora-docs/blob/main/adr/0014-onchain-protocol-v2.md) · [V2 design](https://github.com/bcd-Aegora/aegora-docs/blob/main/specs/2026-12-09-onchain-protocol-v2-design.md) · [Contract architecture](ARCHITECTURE.md)
+[Product docs](https://github.com/bcd-Aegora/aegora-docs) · [Protocol V2 ADR](https://github.com/bcd-Aegora/aegora-docs/blob/main/adr/0014-onchain-protocol-v2.md) · [V2 design](https://github.com/bcd-Aegora/aegora-docs/blob/main/specs/2026-12-09-onchain-protocol-v2-design.md) · [Contract architecture](ARCHITECTURE.md) · [Payment flow](docs/PAYMENT_FLOW.md)
 
 The [Base Sepolia deployment manifest](deployments/baseSepolia-84532.json) records Protocol V2 on testnet (chain ID 84532). It includes contract addresses and role grants for backend integration. The contracts are unaudited and intended for testnet use. See the [deployment runbook](docs/BASE_SEPOLIA_DEPLOY.md) for operator verification.
 
