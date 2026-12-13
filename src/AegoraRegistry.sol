@@ -68,22 +68,26 @@ contract AegoraRegistry is AccessControl, Pausable, IAegoraRegistry {
         _grantRole(DEFAULT_ADMIN_ROLE, admin);
     }
 
+    /// @notice Emergency stop. PAUSER_ROLE only.
     function pause() external onlyRole(PAUSER_ROLE) {
         _pause();
     }
 
+    /// @notice Lifts the emergency stop. PAUSER_ROLE only.
     function unpause() external onlyRole(PAUSER_ROLE) {
         _unpause();
     }
 
     // ---------------------------------------------------------------- allowlists
 
+    /// @notice Allows or blocks a token for payments. Admin only (the timelock).
     function setAssetAllowed(address asset, bool allowed) external onlyRole(DEFAULT_ADMIN_ROLE) {
         if (asset == address(0)) revert ZeroAddress();
         _allowedAssets[asset] = allowed;
         emit AssetAllowlistUpdated(asset, allowed);
     }
 
+    /// @notice Allows or blocks a settlement hook. Admin only (the timelock).
     function setHookAllowed(address hook, bool allowed) external onlyRole(DEFAULT_ADMIN_ROLE) {
         if (hook == address(0)) revert ZeroAddress();
         _allowedHooks[hook] = allowed;
@@ -92,6 +96,7 @@ contract AegoraRegistry is AccessControl, Pausable, IAegoraRegistry {
 
     // ---------------------------------------------------------------- agents
 
+    /// @notice Creates an active agent inside a workspace. REGISTRAR_ROLE only.
     function registerAgent(bytes32 workspaceId, bytes32 agentId, bytes32 metadataHash)
         external
         onlyRole(REGISTRAR_ROLE)
@@ -104,6 +109,7 @@ contract AegoraRegistry is AccessControl, Pausable, IAegoraRegistry {
         emit AgentRegistered(agentId, workspaceId, metadataHash);
     }
 
+    /// @notice Pauses, resumes or revokes an agent. REGISTRAR_ROLE only. Revoking is final.
     /// @dev Revocation is never paused-gated so the kill switch works during an incident (gap 8).
     function setAgentStatus(bytes32 agentId, EntityStatus next) external onlyRole(REGISTRAR_ROLE) {
         AgentRecord storage a = _agents[agentId];
@@ -116,6 +122,9 @@ contract AegoraRegistry is AccessControl, Pausable, IAegoraRegistry {
         emit AgentStatusChanged(agentId, prev, next);
     }
 
+    /// @notice Sets the agent's per-payment limits for an asset. REGISTRAR_ROLE only.
+    /// @dev Up to the autonomous limit needs no signature, above it needs approvers, above the hard limit is
+    ///      rejected.
     function setAgentAssetLimits(
         bytes32 agentId,
         address asset,
@@ -137,6 +146,7 @@ contract AegoraRegistry is AccessControl, Pausable, IAegoraRegistry {
 
     // ---------------------------------------------------------------- providers
 
+    /// @notice Registers a payee and the address it is paid at. REGISTRAR_ROLE only.
     function registerProvider(bytes32 workspaceId, bytes32 providerId, address payTo_, bytes32 metadataHash)
         external
         onlyRole(REGISTRAR_ROLE)
@@ -153,6 +163,7 @@ contract AegoraRegistry is AccessControl, Pausable, IAegoraRegistry {
         emit ProviderRegistered(workspaceId, providerId, payTo_, metadataHash);
     }
 
+    /// @notice Pauses, resumes or revokes a provider. REGISTRAR_ROLE only.
     /// @dev Revocation is never paused-gated (gap 8).
     function setProviderStatus(bytes32 workspaceId, bytes32 providerId, EntityStatus next)
         external
@@ -168,6 +179,8 @@ contract AegoraRegistry is AccessControl, Pausable, IAegoraRegistry {
         emit ProviderStatusChanged(workspaceId, providerId, prev, next);
     }
 
+    /// @notice Changes where a provider is paid. REGISTRAR_ROLE only.
+    /// @dev Authorizations made for the old address can no longer settle.
     function setProviderPayTo(bytes32 workspaceId, bytes32 providerId, address newPayTo)
         external
         onlyRole(REGISTRAR_ROLE)
@@ -184,6 +197,8 @@ contract AegoraRegistry is AccessControl, Pausable, IAegoraRegistry {
 
     // ---------------------------------------------------------------- policies
 
+    /// @notice Records the hash and version of an agent's spending policy. REGISTRAR_ROLE only.
+    /// @dev The policy text stays off chain. Versions must increase.
     function anchorPolicy(bytes32 agentId, bytes32 policyHash, uint64 version, uint64 expiresAt)
         external
         onlyRole(REGISTRAR_ROLE)
@@ -209,6 +224,7 @@ contract AegoraRegistry is AccessControl, Pausable, IAegoraRegistry {
         emit PolicyAnchored(agentId, a.workspaceId, policyHash, version, expiresAt);
     }
 
+    /// @notice Changes when the current policy stops applying. REGISTRAR_ROLE only.
     function setPolicyExpiry(bytes32 agentId, uint64 expiresAt) external onlyRole(REGISTRAR_ROLE) whenNotPaused {
         PolicyAnchor storage p = _policies[agentId];
         if (!p.exists) revert UnknownPolicy(agentId);
@@ -219,6 +235,8 @@ contract AegoraRegistry is AccessControl, Pausable, IAegoraRegistry {
         emit PolicyExpiryChanged(agentId, expiresAt);
     }
 
+    /// @notice Revokes the agent's policy. REGISTRAR_ROLE only.
+    /// @dev A revoked policy cannot be replaced, so this agent can never authorize payments again.
     /// @dev Revocation is never paused-gated (gap 8).
     function revokePolicy(bytes32 agentId) external onlyRole(REGISTRAR_ROLE) {
         PolicyAnchor storage p = _policies[agentId];
@@ -230,6 +248,7 @@ contract AegoraRegistry is AccessControl, Pausable, IAegoraRegistry {
 
     // ---------------------------------------------------------------- workspace approvers
 
+    /// @notice Adds or removes a wallet that may approve payments. REGISTRAR_ROLE only.
     function setWorkspaceApprover(bytes32 workspaceId, address approver, bool active)
         external
         onlyRole(REGISTRAR_ROLE)
@@ -241,6 +260,7 @@ contract AegoraRegistry is AccessControl, Pausable, IAegoraRegistry {
         emit WorkspaceApproverSet(workspaceId, approver, active);
     }
 
+    /// @notice How many approvers must sign. REGISTRAR_ROLE only.
     function setWorkspaceApprovalThreshold(bytes32 workspaceId, uint8 threshold)
         external
         onlyRole(REGISTRAR_ROLE)
@@ -254,30 +274,37 @@ contract AegoraRegistry is AccessControl, Pausable, IAegoraRegistry {
 
     // ---------------------------------------------------------------- views
 
+    /// @notice An agent's workspace and status.
     function getAgent(bytes32 agentId) external view returns (AgentRecord memory) {
         return _agents[agentId];
     }
 
+    /// @notice The agent's hard and autonomous limits for an asset.
     function getAgentAssetLimit(bytes32 agentId, address asset) external view returns (AgentAssetLimit memory) {
         return _limits[agentId][asset];
     }
 
+    /// @notice Whether a token may be used.
     function isAssetAllowed(address asset) external view returns (bool) {
         return _allowedAssets[asset];
     }
 
+    /// @notice Whether a settlement hook may be used.
     function isHookAllowed(address hook) external view returns (bool) {
         return _allowedHooks[hook];
     }
 
+    /// @notice A provider's status and payment address within a workspace.
     function getProvider(bytes32 workspaceId, bytes32 providerId) external view returns (ProviderRecord memory) {
         return _providers[workspaceId][providerId];
     }
 
+    /// @notice The policy anchored for an agent.
     function getPolicy(bytes32 agentId) external view returns (PolicyAnchor memory) {
         return _policies[agentId];
     }
 
+    /// @notice True while the policy exists, is not revoked and has not expired.
     function isPolicyActive(bytes32 agentId) external view returns (bool) {
         PolicyAnchor storage p = _policies[agentId];
         if (!p.exists || p.revoked) return false;
@@ -285,10 +312,12 @@ contract AegoraRegistry is AccessControl, Pausable, IAegoraRegistry {
         return p.expiresAt == 0 || block.timestamp <= p.expiresAt;
     }
 
+    /// @notice Whether a wallet may approve payments for a workspace.
     function isWorkspaceApprover(bytes32 workspaceId, address approver) external view returns (bool) {
         return _workspaceApprovers[workspaceId][approver];
     }
 
+    /// @notice Signatures required. Zero means no approval policy is set.
     function getWorkspaceApprovalThreshold(bytes32 workspaceId) external view returns (uint8) {
         return _approvalThresholds[workspaceId];
     }
