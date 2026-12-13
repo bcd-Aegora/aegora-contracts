@@ -90,16 +90,20 @@ contract AegoraEscrowHook is AccessControl, Pausable, ReentrancyGuard, IAegoraSe
         _grantRole(DEFAULT_ADMIN_ROLE, admin);
     }
 
+    /// @notice Emergency stop. PAUSER_ROLE only.
     function pause() external onlyRole(PAUSER_ROLE) {
         _pause();
     }
 
+    /// @notice Lifts the emergency stop. PAUSER_ROLE only.
     function unpause() external onlyRole(PAUSER_ROLE) {
         _unpause();
     }
 
     // ------------------------------------------------------------ funding
 
+    /// @notice Holds a payment in escrow. Only the SpendVault may call this.
+    /// @dev `hookData` is (evaluator, deadline, termsHash).
     function onSettled(
         bytes32 paymentId,
         bytes32 workspaceId,
@@ -138,6 +142,7 @@ contract AegoraEscrowHook is AccessControl, Pausable, ReentrancyGuard, IAegoraSe
 
     // ------------------------------------------------------------ delivery and release
 
+    /// @notice The provider records a hash of the delivered work before the deadline.
     function submitDeliverable(bytes32 paymentId, bytes32 deliverableHash) external {
         EscrowRecord storage r = _escrows[paymentId];
         if (r.status != EscrowStatus.Funded) revert InvalidState(paymentId, r.status);
@@ -148,6 +153,7 @@ contract AegoraEscrowHook is AccessControl, Pausable, ReentrancyGuard, IAegoraSe
         emit DeliverableSubmitted(paymentId, deliverableHash);
     }
 
+    /// @notice Pays the provider. The evaluator or a workspace approver only.
     function release(bytes32 paymentId) external whenNotPaused nonReentrant {
         EscrowRecord storage r = _escrows[paymentId];
         if (r.status != EscrowStatus.Funded && r.status != EscrowStatus.Submitted) {
@@ -162,6 +168,8 @@ contract AegoraEscrowHook is AccessControl, Pausable, ReentrancyGuard, IAegoraSe
 
     // ------------------------------------------------------------ disputes and refunds
 
+    /// @notice Freezes the escrow. The evaluator, a workspace approver or PAUSER_ROLE only.
+    /// @dev The provider cannot open a dispute.
     function dispute(bytes32 paymentId, bytes32 reasonHash) external {
         EscrowRecord storage r = _escrows[paymentId];
         if (r.status != EscrowStatus.Funded && r.status != EscrowStatus.Submitted) {
@@ -175,6 +183,7 @@ contract AegoraEscrowHook is AccessControl, Pausable, ReentrancyGuard, IAegoraSe
         emit EscrowDisputed(paymentId, reasonHash, msg.sender);
     }
 
+    /// @notice Decides a dispute: pay the provider or refund the agent. DISPUTE_RESOLVER_ROLE only.
     function resolveDispute(bytes32 paymentId, bool releaseToProvider)
         external
         onlyRole(DISPUTE_RESOLVER_ROLE)
@@ -233,10 +242,12 @@ contract AegoraEscrowHook is AccessControl, Pausable, ReentrancyGuard, IAegoraSe
 
     // ------------------------------------------------------------ views
 
+    /// @notice The escrow record for a payment.
     function getEscrow(bytes32 paymentId) external view returns (EscrowRecord memory) {
         return _escrows[paymentId];
     }
 
+    /// @notice The amount of an asset currently locked in escrow.
     function totalEscrowed(address asset) external view returns (uint256) {
         return _totalEscrowed[asset];
     }

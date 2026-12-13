@@ -52,6 +52,8 @@ contract AegoraPolicyModule is IERC7579Hook {
 
     // ------------------------------------------------------------ ERC-7579 module surface
 
+    /// @notice Attaches the guardrails to the calling smart account. `data` is (agentId, registry, spendVault,
+    ///         enforceVaultOnly).
     function onInstall(bytes calldata data) external {
         AccountConfig storage cfg = _configs[msg.sender];
         if (cfg.initialized) revert AlreadyInitialized(msg.sender);
@@ -81,16 +83,19 @@ contract AegoraPolicyModule is IERC7579Hook {
         emit ModuleUninstalled(msg.sender);
     }
 
+    /// @notice True for the ERC-7579 hook module type.
     function isModuleType(uint256 moduleTypeId) external pure returns (bool) {
         return moduleTypeId == MODULE_TYPE_HOOK;
     }
 
+    /// @notice Whether the account has this module installed.
     function isInitialized(address account) external view returns (bool) {
         return _configs[account].initialized;
     }
 
     // ------------------------------------------------------------ account configuration
 
+    /// @notice The account sets its own daily cap for an asset.
     /// @dev Called by the smart account itself (msg.sender is the account).
     function setDailyLimit(address asset, uint256 limit) external {
         if (!_configs[msg.sender].initialized) revert NotInitialized(msg.sender);
@@ -100,6 +105,7 @@ contract AegoraPolicyModule is IERC7579Hook {
 
     // ------------------------------------------------------------ hooks
 
+    /// @notice Runs before the account executes a call and reverts anything outside the policy.
     /// @dev Called by the account before executing `msgData`. The account's own validation decides who may
     ///      call it; this hook only limits what the call may do.
     function preCheck(address, uint256 msgValue, bytes calldata msgData) external returns (bytes memory hookData) {
@@ -154,6 +160,7 @@ contract AegoraPolicyModule is IERC7579Hook {
         revert TargetNotAllowed(target);
     }
 
+    /// @notice Runs after the call and reverts if the balance fell by more than was allowed.
     /// @dev Detects nested reentrant drains: the account's balance may fall by at most `maxDelta`.
     function postCheck(bytes calldata hookData) external view {
         if (hookData.length == 0) return;
@@ -168,14 +175,17 @@ contract AegoraPolicyModule is IERC7579Hook {
 
     // ------------------------------------------------------------ views
 
+    /// @notice The account's module configuration.
     function configOf(address account) external view returns (AccountConfig memory) {
         return _configs[account];
     }
 
+    /// @notice The account's daily cap for an asset.
     function dailyLimitOf(address account, address asset) external view returns (uint256) {
         return _dailyLimits[account][_installEpoch[account]][asset];
     }
 
+    /// @notice How much of today's cap the account has used.
     function dailySpentOf(address account, address asset) external view returns (uint256) {
         return _dailySpent[account][_installEpoch[account]][asset][block.timestamp / 1 days];
     }
