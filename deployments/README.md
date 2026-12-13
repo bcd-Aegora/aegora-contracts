@@ -7,9 +7,11 @@ Manifests record deterministic contract addresses, role grants, and allowlists a
 | File | Origin |
 | --- | --- |
 | `anvil-31337.json` | Local Anvil (`chainId` 31337): `forge script script/DeployProtocolV2.s.sol --rpc-url local --broadcast`, or integration tests. **Generated** — do not commit unless explicitly approved. |
-| `baseSepolia-84532.json` | Base Sepolia (`chainId` 84532) only after a **human-approved** broadcast (see `docs/BASE_SEPOLIA_DEPLOY.md` when present). |
+| [`baseSepolia-84532.json`](baseSepolia-84532.json) | Committed Protocol V2 deployment on Base Sepolia testnet (chain ID 84532). See the [deployment runbook](../docs/BASE_SEPOLIA_DEPLOY.md). |
 
 Transaction hashes are **not** stored in the manifest; they live under Foundry’s `broadcast/` logs for that run (plan gap 9).
+
+The legacy `hardhat-31337.json` manifest belongs to Protocol V1.
 
 ## Schema v2 fields
 
